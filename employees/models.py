@@ -1107,3 +1107,80 @@ class LifecycleWorkflow(models.Model):
     )
     approved_by = models.ForeignKey(
         User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_workflows",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    cancelled_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cancelled_workflows",
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=255, blank=True)
+    notes = models.TextField(blank=True)
+    account_deactivated = models.BooleanField(default=False)
+    account_deactivated_at = models.DateTimeField(null=True, blank=True)
+    account_deactivated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="deactivated_workflow_accounts",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["employee", "workflow_type"],
+                condition=models.Q(
+                    status__in=["NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL"]
+                ),
+                name="unique_active_lifecycle_workflow",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["workflow_type", "status"]),
+            models.Index(fields=["employee", "status"]),
+            models.Index(fields=["start_date"]),
+        ]
+
+    def __str__(self):
+        return f"{self.employee} - {self.get_workflow_type_display()} ({self.status})"
+
+    @property
+    def total_tasks(self):
+        return self.tasks.count()
+
+    @property
+    def completed_tasks(self):
+        return self.tasks.filter(status="COMPLETED").count()
+
+    @property
+    def pending_tasks(self):
+        return self.tasks.exclude(status="COMPLETED").count()
+
+    @property
+    def overdue_tasks(self):
+        today = date.today()
+        return (
+            self.tasks.exclude(status="COMPLETED")
+            .filter(due_date__isnull=False, due_date__lt=today)
+            .count()
+        )
+
+    @property
+    def completion_percentage(self):
+        total = self.total_tasks
+        if total == 0:
+            return 0
+        return round((self.completed_tasks / total) * 100)
+
+
