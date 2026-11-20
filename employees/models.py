@@ -828,13 +828,18 @@ class EmploymentEvent(models.Model):
         ("TRANSFER", "Department Transfer"),
         ("SALARY_CHANGE", "Salary Change"),
         ("ROLE_CHANGE", "Employment Status Change"),
+        ("ONBOARDING_STARTED", "Onboarding Started"),
+        ("ONBOARDING_COMPLETED", "Onboarding Completed"),
+        ("OFFBOARDING_STARTED", "Offboarding Started"),
+        ("OFFBOARDING_COMPLETED", "Offboarding Completed"),
+        ("ACCOUNT_DEACTIVATED", "Account Deactivated"),
         ("EXIT", "Exit"),
     ]
 
     employee = models.ForeignKey(
         Employee, on_delete=models.CASCADE, related_name="employment_events"
     )
-    event_type = models.CharField(max_length=15, choices=EVENT_TYPES)
+    event_type = models.CharField(max_length=25, choices=EVENT_TYPES)
     effective_date = models.DateField(default=date.today)
     notes = models.CharField(max_length=255, blank=True)
 
@@ -945,3 +950,82 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.recipient.username}: {self.verb}"
+
+
+def _workflow_attachment_upload_path(instance, filename):
+    return f"workflow_attachments/task_{instance.task_id}/{filename}"
+
+
+class WorkflowTemplate(models.Model):
+    """
+    Reusable onboarding or offboarding checklist template, optionally scoped
+    to a specific department or job role.
+    """
+
+    WORKFLOW_TYPES = [
+        ("ONBOARDING", "Onboarding"),
+        ("OFFBOARDING", "Offboarding"),
+    ]
+
+    name = models.CharField(max_length=120, unique=True)
+    workflow_type = models.CharField(
+        max_length=15, choices=WORKFLOW_TYPES, default="ONBOARDING"
+    )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_templates",
+        help_text="Optional department scope; leave blank for company-wide templates.",
+    )
+    job_role = models.CharField(
+        max_length=100,
+        blank=True,
+        help_text="Optional job role/position filter (e.g. 'Software Engineer').",
+    )
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    is_default = models.BooleanField(
+        default=False,
+        help_text="Fallback template when no department/role-specific template matches.",
+    )
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_templates_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["workflow_type", "name"]
+        indexes = [
+            models.Index(fields=["workflow_type", "is_active"]),
+            models.Index(fields=["department", "workflow_type"]),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_workflow_type_display()})"
+
+
+class WorkflowTemplateTask(models.Model):
+    """
+    Task blueprint belonging to a WorkflowTemplate.
+    """
+
+    PRIORITY_CHOICES = [
+        ("LOW", "Low"),
+        ("MEDIUM", "Medium"),
+        ("HIGH", "High"),
+        ("CRITICAL", "Critical"),
+    ]
+
+    ASSIGNEE_ROLE_CHOICES = [
+        ("ADMIN", "Administrator"),
+        ("HR", "HR"),
+        ("MANAGER", "Manager"),
+        ("EMPLOYEE", "Employee"),
+    ]
