@@ -1029,3 +1029,81 @@ class WorkflowTemplateTask(models.Model):
         ("MANAGER", "Manager"),
         ("EMPLOYEE", "Employee"),
     ]
+
+    template = models.ForeignKey(
+        WorkflowTemplate, on_delete=models.CASCADE, related_name="tasks"
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    default_assignee_role = models.CharField(
+        max_length=10, choices=ASSIGNEE_ROLE_CHOICES, default="HR"
+    )
+    priority = models.CharField(
+        max_length=10, choices=PRIORITY_CHOICES, default="MEDIUM"
+    )
+    due_days_offset = models.PositiveIntegerField(
+        default=7,
+        help_text="Number of days after workflow start date when task is due.",
+    )
+    is_mandatory = models.BooleanField(default=True)
+    requires_approval = models.BooleanField(default=False)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"{self.template.name}: {self.title}"
+
+
+class LifecycleWorkflow(models.Model):
+    """
+    Tracks an employee's onboarding or offboarding lifecycle workflow.
+    """
+
+    WORKFLOW_TYPES = [
+        ("ONBOARDING", "Onboarding"),
+        ("OFFBOARDING", "Offboarding"),
+    ]
+
+    STATUS_CHOICES = [
+        ("NOT_STARTED", "Not Started"),
+        ("IN_PROGRESS", "In Progress"),
+        ("PENDING_APPROVAL", "Pending Approval"),
+        ("COMPLETED", "Completed"),
+        ("CANCELLED", "Cancelled"),
+    ]
+
+    ACTIVE_STATUSES = ("NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL")
+
+    employee = models.ForeignKey(
+        Employee, on_delete=models.CASCADE, related_name="lifecycle_workflows"
+    )
+    workflow_type = models.CharField(max_length=15, choices=WORKFLOW_TYPES)
+    template = models.ForeignKey(
+        WorkflowTemplate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflows",
+    )
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES, default="IN_PROGRESS"
+    )
+    start_date = models.DateField(default=date.today)
+    target_completion_date = models.DateField(null=True, blank=True)
+    last_working_day = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Effective departure date for offboarding workflows.",
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+    initiated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="initiated_workflows",
+    )
+    approved_by = models.ForeignKey(
+        User,
