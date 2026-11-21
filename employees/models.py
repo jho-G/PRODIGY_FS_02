@@ -1262,3 +1262,81 @@ class WorkflowTask(models.Model):
             and self.status != "COMPLETED"
             and self.due_date < date.today()
         )
+
+
+class WorkflowAttachment(models.Model):
+    """
+    Supporting document or file attached to a WorkflowTask.
+    """
+
+    task = models.ForeignKey(
+        WorkflowTask, on_delete=models.CASCADE, related_name="attachments"
+    )
+    file = models.FileField(upload_to=_workflow_attachment_upload_path, max_length=300)
+    uploaded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_attachments_uploaded",
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    description = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return f"Attachment for {self.task.title}"
+
+
+class WorkflowAuditLog(models.Model):
+    """
+    Immutable audit log recording every lifecycle workflow and task action.
+    """
+
+    workflow = models.ForeignKey(
+        LifecycleWorkflow, on_delete=models.CASCADE, related_name="audit_logs"
+    )
+    task = models.ForeignKey(
+        WorkflowTask,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_audit_logs",
+    )
+    action = models.CharField(max_length=50)
+    previous_status = models.CharField(max_length=20, blank=True)
+    new_status = models.CharField(max_length=20, blank=True)
+    previous_assignee = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    new_assignee = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    details = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["workflow", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.created_at}] {self.action} on {self.workflow}"
