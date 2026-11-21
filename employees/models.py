@@ -1184,3 +1184,81 @@ class LifecycleWorkflow(models.Model):
         return round((self.completed_tasks / total) * 100)
 
 
+class WorkflowTask(models.Model):
+    """
+    Individual actionable task within a LifecycleWorkflow.
+    """
+
+    STATUS_CHOICES = [
+        ("PENDING", "Pending"),
+        ("IN_PROGRESS", "In Progress"),
+        ("COMPLETED", "Completed"),
+        ("BLOCKED", "Blocked"),
+    ]
+
+    PRIORITY_CHOICES = [
+        ("LOW", "Low"),
+        ("MEDIUM", "Medium"),
+        ("HIGH", "High"),
+        ("CRITICAL", "Critical"),
+    ]
+
+    workflow = models.ForeignKey(
+        LifecycleWorkflow, on_delete=models.CASCADE, related_name="tasks"
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    assigned_to = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_workflow_tasks",
+    )
+    assigned_role = models.CharField(max_length=10, blank=True)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="PENDING")
+    priority = models.CharField(
+        max_length=10, choices=PRIORITY_CHOICES, default="MEDIUM"
+    )
+    due_date = models.DateField(null=True, blank=True)
+    is_mandatory = models.BooleanField(default=True)
+    requires_approval = models.BooleanField(default=False)
+    approved_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_workflow_tasks",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    completed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="completed_workflow_tasks",
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+    completion_notes = models.TextField(blank=True)
+    order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["order", "due_date", "id"]
+        indexes = [
+            models.Index(fields=["workflow", "status"]),
+            models.Index(fields=["assigned_to", "status"]),
+            models.Index(fields=["due_date"]),
+        ]
+
+    def __str__(self):
+        return f"{self.title} ({self.status})"
+
+    @property
+    def is_overdue(self):
+        return bool(
+            self.due_date
+            and self.status != "COMPLETED"
+            and self.due_date < date.today()
+        )
