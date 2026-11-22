@@ -199,3 +199,23 @@ class WorkflowTaskAdmin(admin.ModelAdmin):
 
 
 @admin.register(WorkflowAttachment)
+class WorkflowAttachmentAdmin(admin.ModelAdmin):
+    list_display = ("task", "uploaded_by", "uploaded_at")
+
+
+@admin.register(WorkflowAuditLog)
+class WorkflowAuditLogAdmin(admin.ModelAdmin):
+    list_display = ("workflow", "action", "actor", "created_at")
+    list_filter = ("action",)
+    readonly_fields = (
+        "workflow",
+        "task",
+        "actor",
+        "action",
+        "previous_status",
+        "new_status",
+        "previous_assignee",
+        "new_assignee",
+        "details",
+        "created_at",
+    )
