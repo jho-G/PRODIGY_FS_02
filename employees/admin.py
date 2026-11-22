@@ -179,3 +179,23 @@ class LifecycleWorkflowAdmin(admin.ModelAdmin):
         "employee",
         "workflow_type",
         "status",
+        "start_date",
+        "target_completion_date",
+        "initiated_by",
+    )
+    list_filter = ("workflow_type", "status", "account_deactivated")
+    search_fields = (
+        "employee__first_name",
+        "employee__last_name",
+        "employee__employee_id",
+    )
+
+
+@admin.register(WorkflowTask)
+class WorkflowTaskAdmin(admin.ModelAdmin):
+    list_display = ("workflow", "title", "assigned_to", "status", "priority", "due_date")
+    list_filter = ("status", "priority", "is_mandatory")
+    search_fields = ("title", "workflow__employee__first_name")
+
+
+@admin.register(WorkflowAttachment)
