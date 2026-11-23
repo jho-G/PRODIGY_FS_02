@@ -260,3 +260,61 @@ def notify_task_requires_approval(task):
 def notify_workflow_completed(workflow):
     """Notify employee, manager, and HR when a workflow is completed."""
     wf_label = workflow.get_workflow_type_display()
+    desc = f"{wf_label} workflow for {workflow.employee.full_name} is now completed."
+    notify_employee(
+        workflow.employee,
+        f"{wf_label} workflow completed",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_manager(
+        workflow.employee,
+        f"{wf_label} completed: {workflow.employee.full_name}",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_hr(
+        f"{wf_label} workflow completed",
+        desc,
+        link_key="lifecycle",
+        exclude_user=workflow.approved_by,
+    )
+
+
+def notify_offboarding_deactivation_required(workflow):
+    """Notify admins that an offboarding workflow is ready for account deactivation."""
+    try:
+        desc = (
+            f"Offboarding for {workflow.employee.full_name} requires authorized "
+            f"account deactivation (last working day: {workflow.last_working_day or 'N/A'})."
+        )
+        for admin_user in _users_with_roles(ROLE_ADMIN):
+            _create_dedup_notification(
+                admin_user,
+                f"Account deactivation required: {workflow.employee.full_name}",
+                desc,
+            )
+    except Exception:
+        pass
+
+
+def notify_task_deadline(task, overdue=False):
+    """Notify assignee (and HR if overdue) with deduplication."""
+    if not task.assigned_to:
+        return
+    if overdue:
+        verb = f"Overdue lifecycle task: {task.title}"
+        desc = (
+            f"Task #{task.id} for {task.workflow.employee.full_name} "
+            f"was due on {task.due_date}."
+        )
+        _create_dedup_notification(task.assigned_to, verb, desc)
+        for hr_user in _users_with_roles(ROLE_HR, ROLE_ADMIN):
+            _create_dedup_notification(hr_user, verb, desc)
+    else:
+        verb = f"Upcoming task deadline: {task.title}"
+        desc = (
+            f"Task #{task.id} for {task.workflow.employee.full_name} "
+            f"is due on {task.due_date}."
+        )
+        _create_dedup_notification(task.assigned_to, verb, desc)
