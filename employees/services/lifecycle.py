@@ -214,3 +214,75 @@ DEFAULT_OFFBOARDING_TASKS = [
         "description": "Verify all offboarding steps and approve final clearance.",
         "default_assignee_role": "HR",
         "priority": "CRITICAL",
+        "due_days_offset": 14,
+        "is_mandatory": True,
+        "requires_approval": True,
+    },
+]
+
+
+def record_audit(
+    workflow,
+    action,
+    actor=None,
+    task=None,
+    previous_status="",
+    new_status="",
+    previous_assignee=None,
+    new_assignee=None,
+    details="",
+):
+    """Create an immutable WorkflowAuditLog entry."""
+    return WorkflowAuditLog.objects.create(
+        workflow=workflow,
+        task=task,
+        actor=actor,
+        action=action,
+        previous_status=previous_status,
+        new_status=new_status,
+        previous_assignee=previous_assignee,
+        new_assignee=new_assignee,
+        details=details,
+    )
+
+
+def select_template(workflow_type, employee, explicit_template=None):
+    """
+    Resolve the most specific active WorkflowTemplate for the given employee,
+    falling back from department+role -> department -> role -> default global.
+    """
+    if explicit_template is not None:
+        if explicit_template.workflow_type != workflow_type:
+            raise ValidationError(
+                f"Template '{explicit_template.name}' is for "
+                f"{explicit_template.workflow_type}, not {workflow_type}."
+            )
+        if not explicit_template.is_active:
+            raise ValidationError(
+                f"Template '{explicit_template.name}' is inactive."
+            )
+        return explicit_template
+
+    base_qs = WorkflowTemplate.objects.filter(
+        workflow_type=workflow_type, is_active=True
+    )
+    dept = employee.department
+    role = (employee.position or "").strip()
+
+    if dept and role:
+        match = base_qs.filter(department=dept, job_role__iexact=role).first()
+        if match:
+            return match
+    if dept:
+        match = base_qs.filter(department=dept, job_role="").first()
+        if match:
+            return match
+    if role:
+        match = base_qs.filter(department__isnull=True, job_role__iexact=role).first()
+        if match:
+            return match
+    default_tpl = base_qs.filter(
+        department__isnull=True, job_role="", is_default=True
+    ).first()
+    if default_tpl:
+        return default_tpl
