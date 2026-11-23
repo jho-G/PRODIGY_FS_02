@@ -202,3 +202,61 @@ def notify_task_assigned(task):
             description__contains=f"#{task.id}",
         ).exists():
             return
+        Notification.objects.create(
+            recipient=task.assigned_to,
+            verb=f"Lifecycle task assigned: {task.title}",
+            description=(
+                f"Task #{task.id} for {task.workflow.employee.full_name} "
+                f"({task.workflow.get_workflow_type_display()}). "
+                f"Due: {task.due_date or 'No deadline'}."
+            ),
+            link=DEFAULT_LINKS["lifecycle"],
+        )
+    except Exception:
+        pass
+
+
+def notify_task_completed(task):
+    """Notify workflow initiator and HR when a task is completed."""
+    desc = (
+        f"Task '{task.title}' for {task.workflow.employee.full_name} "
+        f"was marked completed."
+    )
+    notify_hr(
+        f"Lifecycle task completed: {task.title}",
+        desc,
+        link_key="lifecycle",
+        exclude_user=task.completed_by,
+    )
+    if task.workflow.initiated_by and (
+        not task.completed_by or task.workflow.initiated_by_id != task.completed_by_id
+    ):
+        _create_dedup_notification(
+            task.workflow.initiated_by,
+            f"Lifecycle task completed: {task.title}",
+            desc,
+        )
+
+
+def notify_task_requires_approval(task):
+    """Notify HR/Admin and manager when a task requires approval."""
+    desc = (
+        f"Task '{task.title}' for {task.workflow.employee.full_name} "
+        f"is completed and awaits approval."
+    )
+    notify_hr(
+        f"Task approval required: {task.title}",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_manager(
+        task.workflow.employee,
+        f"Task approval required: {task.title}",
+        desc,
+        link_key="lifecycle",
+    )
+
+
+def notify_workflow_completed(workflow):
+    """Notify employee, manager, and HR when a workflow is completed."""
+    wf_label = workflow.get_workflow_type_display()
