@@ -16,6 +16,7 @@ DEFAULT_LINKS = {
     "payslip": "/payroll",
     "review": "/performance",
     "document": "/employees",
+    "lifecycle": "/lifecycle",
 }
 
 
@@ -142,3 +143,62 @@ def notify_document_uploaded(document):
         "",
         link_key="document",
     )
+
+
+def _create_dedup_notification(recipient, verb, description="", link_key="lifecycle"):
+    """Create a notification unless an identical unread/recent one already exists."""
+    try:
+        if not recipient or not getattr(recipient, "is_active", True):
+            return None
+        if Notification.objects.filter(
+            recipient=recipient, verb=verb, description=description
+        ).exists():
+            return None
+        return Notification.objects.create(
+            recipient=recipient,
+            verb=verb,
+            description=description,
+            link=DEFAULT_LINKS.get(link_key, ""),
+        )
+    except Exception:
+        return None
+
+
+def notify_lifecycle_workflow_created(workflow):
+    """Notify employee, direct manager, and HR when a workflow is initiated."""
+    wf_label = workflow.get_workflow_type_display().lower()
+    desc = (
+        f"{workflow.get_workflow_type_display()} workflow started for "
+        f"{workflow.employee.full_name} (start: {workflow.start_date})."
+    )
+    notify_employee(
+        workflow.employee,
+        f"Your {wf_label} workflow has started",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_manager(
+        workflow.employee,
+        f"Team {wf_label} started: {workflow.employee.full_name}",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_hr(
+        f"{workflow.get_workflow_type_display()} workflow initiated",
+        desc,
+        link_key="lifecycle",
+        exclude_user=workflow.initiated_by,
+    )
+
+
+def notify_task_assigned(task):
+    """Notify the user assigned to a lifecycle task."""
+    if not task.assigned_to:
+        return
+    try:
+        if Notification.objects.filter(
+            recipient=task.assigned_to,
+            verb=f"Lifecycle task assigned: {task.title}",
+            description__contains=f"#{task.id}",
+        ).exists():
+            return
