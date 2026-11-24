@@ -574,3 +574,75 @@ def update_task_status(task, new_status, actor, completion_notes=None):
                 new_status="PENDING_APPROVAL",
                 details="All mandatory tasks completed; awaiting final approval.",
             )
+
+    return task
+
+
+@transaction.atomic
+def assign_task(task, new_assignee, actor):
+    """Assign or reassign a workflow task and log the change."""
+    workflow = task.workflow
+    if workflow.status in ("COMPLETED", "CANCELLED"):
+        raise ValidationError(
+            f"Cannot reassign tasks on a {workflow.status.lower()} workflow."
+        )
+    old_assignee = task.assigned_to
+    task.assigned_to = new_assignee
+    task.save(update_fields=["assigned_to", "updated_at"])
+
+    record_audit(
+        workflow,
+        action="TASK_ASSIGNED",
+        actor=actor,
+        task=task,
+        previous_assignee=old_assignee,
+        new_assignee=new_assignee,
+        details=(
+            f"Assigned from {old_assignee.username if old_assignee else 'Unassigned'} "
+            f"to {new_assignee.username if new_assignee else 'Unassigned'}."
+        ),
+    )
+    if new_assignee and (not old_assignee or old_assignee.id != new_assignee.id):
+        notify_task_assigned(task)
+    return task
+
+
+@transaction.atomic
+def approve_task(task, actor, notes=""):
+    """Approve a completed task that requires approval."""
+    if task.status != "COMPLETED":
+        raise ValidationError("Task must be completed before it can be approved.")
+    task.approved_by = actor
+    task.approved_at = timezone.now()
+    if notes:
+        task.completion_notes = (
+            f"{task.completion_notes}\n[Approved] {notes}".strip()
+            if task.completion_notes
+            else f"[Approved] {notes}"
+        )
+    task.save()
+    record_audit(
+        task.workflow,
+        action="TASK_APPROVED",
+        actor=actor,
+        task=task,
+        previous_status=task.status,
+        new_status=task.status,
+        details=notes or f"Task '{task.title}' approved.",
+    )
+    return task
+
+
+@transaction.atomic
+def complete_workflow(workflow, actor, notes=""):
+    """
+    Approve and mark a workflow COMPLETED.
+    Blocks completion if any mandatory task is not COMPLETED or lacks required approval.
+    """
+    if workflow.status == "COMPLETED":
+        raise ValidationError("Workflow is already completed.")
+    if workflow.status == "CANCELLED":
+        raise ValidationError("Cancelled workflows cannot be completed.")
+
+    incomplete_mandatory = workflow.tasks.filter(is_mandatory=True).exclude(
+        status="COMPLETED"
