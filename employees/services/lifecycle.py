@@ -430,3 +430,75 @@ def initiate_onboarding(
         ),
     )
     EmploymentEvent.objects.create(
+        employee=employee,
+        event_type="ONBOARDING_STARTED",
+        effective_date=effective_start,
+        notes=reason or "Onboarding workflow initiated.",
+        created_by=initiated_by,
+    )
+
+    _create_tasks_for_workflow(workflow, resolved_template, effective_start, initiated_by)
+    notify_lifecycle_workflow_created(workflow)
+    return workflow
+
+
+@transaction.atomic
+def initiate_offboarding(
+    employee,
+    initiated_by,
+    reason,
+    last_working_day,
+    template=None,
+    start_date=None,
+    target_completion_date=None,
+    notes="",
+):
+    """
+    Initiate a structured offboarding workflow without deleting the employee
+    or prematurely deactivating their user account.
+    """
+    if not reason or not reason.strip():
+        raise ValidationError("A departure reason is required to initiate offboarding.")
+    if not last_working_day:
+        raise ValidationError("Last working day is required to initiate offboarding.")
+
+    if LifecycleWorkflow.objects.filter(
+        employee=employee,
+        workflow_type="OFFBOARDING",
+        status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+    ).exists():
+        raise ValidationError(
+            f"An active offboarding workflow already exists for {employee.full_name}."
+        )
+
+    effective_start = start_date or date.today()
+    resolved_template = select_template("OFFBOARDING", employee, template)
+    target_date = target_completion_date or last_working_day
+
+    try:
+        workflow = LifecycleWorkflow.objects.create(
+            employee=employee,
+            workflow_type="OFFBOARDING",
+            template=resolved_template,
+            status="IN_PROGRESS",
+            start_date=effective_start,
+            target_completion_date=target_date,
+            last_working_day=last_working_day,
+            initiated_by=initiated_by,
+            reason=reason.strip(),
+            notes=notes,
+        )
+    except IntegrityError as exc:
+        raise ValidationError(
+            f"An active offboarding workflow already exists for {employee.full_name}."
+        ) from exc
+
+    record_audit(
+        workflow,
+        action="WORKFLOW_INITIATED",
+        actor=initiated_by,
+        new_status=workflow.status,
+        details=(
+            f"Offboarding initiated (reason: {reason.strip()}, "
+            f"last working day: {last_working_day})."
+        ),
