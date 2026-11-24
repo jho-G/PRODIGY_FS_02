@@ -286,3 +286,75 @@ def select_template(workflow_type, employee, explicit_template=None):
     ).first()
     if default_tpl:
         return default_tpl
+    return base_qs.filter(department__isnull=True, job_role="").first()
+
+
+def resolve_assignee_for_role(role, employee, initiated_by=None):
+    """Resolve a concrete User account for a template task's default_assignee_role."""
+    if role == "EMPLOYEE":
+        return employee.user
+    if role == "MANAGER":
+        if employee.manager:
+            return employee.manager.user
+        return None
+    if role == "HR":
+        if initiated_by and is_hr_or_above(initiated_by):
+            return initiated_by
+        return (
+            User.objects.filter(profile__role=ROLE_HR, is_active=True)
+            .order_by("id")
+            .first()
+        )
+    if role == "ADMIN":
+        if initiated_by and (
+            getattr(getattr(initiated_by, "profile", None), "role", None) == ROLE_ADMIN
+            or initiated_by.is_superuser
+        ):
+            return initiated_by
+        return (
+            User.objects.filter(profile__role=ROLE_ADMIN, is_active=True)
+            .order_by("id")
+            .first()
+        )
+    return None
+
+
+def _create_tasks_for_workflow(workflow, template, start_date, initiated_by):
+    """Populate WorkflowTask rows from a template or built-in defaults."""
+    if template and template.tasks.exists():
+        task_specs = [
+            {
+                "title": t.title,
+                "description": t.description,
+                "default_assignee_role": t.default_assignee_role,
+                "priority": t.priority,
+                "due_days_offset": t.due_days_offset,
+                "is_mandatory": t.is_mandatory,
+                "requires_approval": t.requires_approval,
+                "order": t.order or idx,
+            }
+            for idx, t in enumerate(template.tasks.all(), start=1)
+        ]
+    else:
+        defaults = (
+            DEFAULT_ONBOARDING_TASKS
+            if workflow.workflow_type == "ONBOARDING"
+            else DEFAULT_OFFBOARDING_TASKS
+        )
+        task_specs = [
+            {**spec, "order": idx} for idx, spec in enumerate(defaults, start=1)
+        ]
+
+    created_tasks = []
+    for spec in task_specs:
+        assignee = resolve_assignee_for_role(
+            spec["default_assignee_role"], workflow.employee, initiated_by
+        )
+        due_date = start_date + timedelta(days=spec["due_days_offset"])
+        task = WorkflowTask.objects.create(
+            workflow=workflow,
+            title=spec["title"],
+            description=spec["description"],
+            assigned_to=assignee,
+            assigned_role=spec["default_assignee_role"],
+            priority=spec["priority"],
