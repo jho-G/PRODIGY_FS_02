@@ -502,3 +502,75 @@ def initiate_offboarding(
             f"Offboarding initiated (reason: {reason.strip()}, "
             f"last working day: {last_working_day})."
         ),
+    )
+    EmploymentEvent.objects.create(
+        employee=employee,
+        event_type="OFFBOARDING_STARTED",
+        effective_date=effective_start,
+        notes=f"Offboarding started: {reason.strip()} (LWD: {last_working_day}).",
+        created_by=initiated_by,
+    )
+
+    _create_tasks_for_workflow(workflow, resolved_template, effective_start, initiated_by)
+    notify_lifecycle_workflow_created(workflow)
+    notify_offboarding_deactivation_required(workflow)
+    return workflow
+
+
+@transaction.atomic
+def update_task_status(task, new_status, actor, completion_notes=None):
+    """Transition a task's status with audit trail and workflow state updates."""
+    workflow = task.workflow
+    if workflow.status in ("COMPLETED", "CANCELLED"):
+        raise ValidationError(
+            f"Cannot update tasks on a {workflow.status.lower()} workflow."
+        )
+
+    old_status = task.status
+    task.status = new_status
+    if completion_notes is not None:
+        task.completion_notes = completion_notes
+
+    if new_status == "COMPLETED":
+        task.completed_at = timezone.now()
+        task.completed_by = actor
+    else:
+        task.completed_at = None
+        task.completed_by = None
+
+    task.save()
+
+    record_audit(
+        workflow,
+        action="TASK_STATUS_CHANGED",
+        actor=actor,
+        task=task,
+        previous_status=old_status,
+        new_status=new_status,
+        details=completion_notes or f"Status changed from {old_status} to {new_status}.",
+    )
+
+    if new_status == "COMPLETED":
+        if task.requires_approval and not task.approved_at:
+            notify_task_requires_approval(task)
+        else:
+            notify_task_completed(task)
+
+        # Move workflow to PENDING_APPROVAL if all mandatory tasks are now done
+        if (
+            workflow.status == "IN_PROGRESS"
+            and not workflow.tasks.filter(is_mandatory=True)
+            .exclude(status="COMPLETED")
+            .exists()
+        ):
+            prev_wf_status = workflow.status
+            workflow.status = "PENDING_APPROVAL"
+            workflow.save(update_fields=["status", "updated_at"])
+            record_audit(
+                workflow,
+                action="WORKFLOW_READY_FOR_APPROVAL",
+                actor=actor,
+                previous_status=prev_wf_status,
+                new_status="PENDING_APPROVAL",
+                details="All mandatory tasks completed; awaiting final approval.",
+            )
