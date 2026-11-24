@@ -358,3 +358,75 @@ def _create_tasks_for_workflow(workflow, template, start_date, initiated_by):
             assigned_to=assignee,
             assigned_role=spec["default_assignee_role"],
             priority=spec["priority"],
+            due_date=due_date,
+            is_mandatory=spec["is_mandatory"],
+            requires_approval=spec["requires_approval"],
+            order=spec["order"],
+        )
+        created_tasks.append(task)
+        record_audit(
+            workflow,
+            action="TASK_CREATED",
+            actor=initiated_by,
+            task=task,
+            new_status=task.status,
+            new_assignee=assignee,
+            details=f"Task '{task.title}' created (due {due_date}).",
+        )
+        if assignee:
+            notify_task_assigned(task)
+    return created_tasks
+
+
+@transaction.atomic
+def initiate_onboarding(
+    employee,
+    initiated_by=None,
+    template=None,
+    start_date=None,
+    target_completion_date=None,
+    reason="",
+    notes="",
+):
+    """Initiate an onboarding workflow for an employee inside a DB transaction."""
+    if LifecycleWorkflow.objects.filter(
+        employee=employee,
+        workflow_type="ONBOARDING",
+        status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+    ).exists():
+        raise ValidationError(
+            f"An active onboarding workflow already exists for {employee.full_name}."
+        )
+
+    effective_start = start_date or employee.hire_date or date.today()
+    resolved_template = select_template("ONBOARDING", employee, template)
+    target_date = target_completion_date or (effective_start + timedelta(days=14))
+
+    try:
+        workflow = LifecycleWorkflow.objects.create(
+            employee=employee,
+            workflow_type="ONBOARDING",
+            template=resolved_template,
+            status="IN_PROGRESS",
+            start_date=effective_start,
+            target_completion_date=target_date,
+            initiated_by=initiated_by,
+            reason=reason or "New hire onboarding",
+            notes=notes,
+        )
+    except IntegrityError as exc:
+        raise ValidationError(
+            f"An active onboarding workflow already exists for {employee.full_name}."
+        ) from exc
+
+    record_audit(
+        workflow,
+        action="WORKFLOW_INITIATED",
+        actor=initiated_by,
+        new_status=workflow.status,
+        details=(
+            f"Onboarding initiated"
+            f"{f' using template {resolved_template.name}' if resolved_template else ''}."
+        ),
+    )
+    EmploymentEvent.objects.create(
