@@ -12,6 +12,7 @@ from .models import (
     EmploymentEvent,
     Holiday,
     LeaveRequest,
+    LifecycleWorkflow,
     Notification,
     OfficeLocation,
     OvertimeRecord,
@@ -19,6 +20,11 @@ from .models import (
     PerformanceReview,
     Shift,
     ShiftAssignment,
+    WorkflowAttachment,
+    WorkflowAuditLog,
+    WorkflowTask,
+    WorkflowTemplate,
+    WorkflowTemplateTask,
     working_days_between,
 )
 from .permissions import get_role, is_hr_or_above
@@ -747,3 +753,53 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+
+# ---------------------------------------------------------------------------
+# Employee Lifecycle (Onboarding & Offboarding) Serializers
+# ---------------------------------------------------------------------------
+
+ALLOWED_LIFECYCLE_ATTACHMENT_EXTS = {
+    "pdf",
+    "png",
+    "jpg",
+    "jpeg",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+}
+
+
+class WorkflowTemplateTaskSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkflowTemplateTask
+        fields = [
+            "id",
+            "title",
+            "description",
+            "default_assignee_role",
+            "priority",
+            "due_days_offset",
+            "is_mandatory",
+            "requires_approval",
+            "order",
+        ]
+        read_only_fields = ["id"]
+
+
+class WorkflowTemplateSerializer(serializers.ModelSerializer):
+    tasks = WorkflowTemplateTaskSerializer(many=True, required=False)
+    department_name = serializers.CharField(
+        source="department.name", read_only=True, default=None
+    )
+    created_by_username = serializers.CharField(
+        source="created_by.username", read_only=True, default=None
+    )
+    workflow_type_display = serializers.CharField(
+        source="get_workflow_type_display", read_only=True
+    )
+
+    class Meta:
+        model = WorkflowTemplate
+        fields = [
