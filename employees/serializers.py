@@ -897,3 +897,50 @@ class WorkflowAttachmentSerializer(serializers.ModelSerializer):
             if obj.file:
                 return f"/api/lifecycle-attachments/{obj.id}/download/"
             return None
+        except ValueError:
+            return None
+
+    def validate_file(self, value):
+        max_bytes = 10 * 1024 * 1024
+        ext = value.name.rsplit(".", 1)[-1].lower() if "." in value.name else ""
+        if ext not in ALLOWED_LIFECYCLE_ATTACHMENT_EXTS:
+            raise serializers.ValidationError(
+                f'Unsupported file type ".{ext}". Allowed: '
+                f"{', '.join(sorted(ALLOWED_LIFECYCLE_ATTACHMENT_EXTS))}."
+            )
+        if value.size > max_bytes:
+            raise serializers.ValidationError("File exceeds the 10 MB limit.")
+        return value
+
+
+class WorkflowTaskSerializer(serializers.ModelSerializer):
+    assigned_to_username = serializers.CharField(
+        source="assigned_to.username", read_only=True, default=None
+    )
+    assigned_to_name = serializers.SerializerMethodField()
+    approved_by_username = serializers.CharField(
+        source="approved_by.username", read_only=True, default=None
+    )
+    completed_by_username = serializers.CharField(
+        source="completed_by.username", read_only=True, default=None
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    priority_display = serializers.CharField(
+        source="get_priority_display", read_only=True
+    )
+    is_overdue = serializers.BooleanField(read_only=True)
+    employee_id = serializers.IntegerField(source="workflow.employee_id", read_only=True)
+    employee_name = serializers.CharField(
+        source="workflow.employee.full_name", read_only=True
+    )
+    workflow_type = serializers.CharField(
+        source="workflow.workflow_type", read_only=True
+    )
+    attachments = WorkflowAttachmentSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = WorkflowTask
+        fields = [
+            "id",
+            "workflow",
+            "workflow_type",
