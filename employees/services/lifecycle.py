@@ -646,3 +646,75 @@ def complete_workflow(workflow, actor, notes=""):
 
     incomplete_mandatory = workflow.tasks.filter(is_mandatory=True).exclude(
         status="COMPLETED"
+    )
+    if incomplete_mandatory.exists():
+        titles = ", ".join(incomplete_mandatory.values_list("title", flat=True)[:5])
+        raise ValidationError(
+            f"Cannot complete workflow while mandatory tasks remain incomplete: {titles}."
+        )
+
+    unapproved = workflow.tasks.filter(
+        is_mandatory=True, requires_approval=True, approved_at__isnull=True
+    )
+    if unapproved.exists():
+        titles = ", ".join(unapproved.values_list("title", flat=True)[:5])
+        raise ValidationError(
+            f"Mandatory tasks require approval before completion: {titles}."
+        )
+
+    prev_status = workflow.status
+    now = timezone.now()
+    workflow.status = "COMPLETED"
+    workflow.completed_at = now
+    workflow.approved_by = actor
+    workflow.approved_at = now
+    if notes:
+        workflow.notes = f"{workflow.notes}\n{notes}".strip() if workflow.notes else notes
+    workflow.save()
+
+    record_audit(
+        workflow,
+        action="WORKFLOW_COMPLETED",
+        actor=actor,
+        previous_status=prev_status,
+        new_status="COMPLETED",
+        details=notes or "Workflow approved and marked completed.",
+    )
+
+    event_type = (
+        "ONBOARDING_COMPLETED"
+        if workflow.workflow_type == "ONBOARDING"
+        else "OFFBOARDING_COMPLETED"
+    )
+    EmploymentEvent.objects.create(
+        employee=workflow.employee,
+        event_type=event_type,
+        effective_date=date.today(),
+        notes=notes or f"{workflow.get_workflow_type_display()} completed.",
+        created_by=actor,
+    )
+    notify_workflow_completed(workflow)
+    return workflow
+
+
+@transaction.atomic
+def cancel_workflow(workflow, actor, reason=""):
+    """Cancel an active workflow with audit trail."""
+    if workflow.status == "COMPLETED":
+        raise ValidationError("Completed workflows cannot be cancelled.")
+    if workflow.status == "CANCELLED":
+        raise ValidationError("Workflow is already cancelled.")
+
+    prev_status = workflow.status
+    workflow.status = "CANCELLED"
+    workflow.cancelled_by = actor
+    workflow.cancelled_at = timezone.now()
+    if reason:
+        workflow.notes = (
+            f"{workflow.notes}\n[Cancelled] {reason}".strip()
+            if workflow.notes
+            else f"[Cancelled] {reason}"
+        )
+    workflow.save()
+
+    record_audit(
