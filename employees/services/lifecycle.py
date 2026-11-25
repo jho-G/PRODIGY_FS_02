@@ -790,3 +790,75 @@ def deactivate_employee_account(workflow, actor, force=False):
         employee=employee,
         event_type="ACCOUNT_DEACTIVATED",
         effective_date=today,
+        notes="Employee account deactivated via offboarding workflow.",
+        created_by=actor,
+    )
+    EmploymentEvent.objects.create(
+        employee=employee,
+        event_type="EXIT",
+        effective_date=workflow.last_working_day or today,
+        notes=workflow.reason or "Offboarding exit.",
+        created_by=actor,
+    )
+    return workflow
+
+
+def get_offboarding_hr_summary(employee):
+    """
+    Read-only summary of outstanding leave, attendance, and latest payroll
+    for authorized HR/Admin review during offboarding.
+    """
+    pending_leaves = LeaveRequest.objects.filter(
+        employee=employee, status="PENDING"
+    ).count()
+    latest_payslip = Payslip.objects.filter(employee=employee).first()
+    flagged_attendance = AttendanceRecord.objects.filter(
+        employee=employee, is_flagged=True
+    ).count()
+    return {
+        "employee_id": employee.id,
+        "employee_name": employee.full_name,
+        "annual_leave_days": employee.annual_leave_days,
+        "annual_leave_remaining": employee.annual_leave_remaining,
+        "comp_off_days": float(employee.comp_off_days),
+        "pending_leave_requests": pending_leaves,
+        "flagged_attendance_records": flagged_attendance,
+        "latest_payslip": (
+            {
+                "id": latest_payslip.id,
+                "period": latest_payslip.period_label,
+                "net_pay": float(latest_payslip.net_pay),
+                "currency": latest_payslip.currency,
+            }
+            if latest_payslip
+            else None
+        ),
+    }
+
+
+def check_task_deadlines(approaching_days=2):
+    """
+    Scan active workflow tasks for approaching deadlines and overdue tasks,
+    generating deduplicated notifications.
+    """
+    today = date.today()
+    horizon = today + timedelta(days=approaching_days)
+    active_tasks = (
+        WorkflowTask.objects.select_related("workflow", "workflow__employee", "assigned_to")
+        .filter(
+            workflow__status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+            due_date__isnull=False,
+        )
+        .exclude(status="COMPLETED")
+    )
+
+    overdue_count = 0
+    approaching_count = 0
+    for task in active_tasks:
+        if task.due_date < today:
+            notify_task_deadline(task, overdue=True)
+            overdue_count += 1
+        elif task.due_date <= horizon:
+            notify_task_deadline(task, overdue=False)
+            approaching_count += 1
+    return {"overdue": overdue_count, "approaching": approaching_count}
