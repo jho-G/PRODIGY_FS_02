@@ -850,3 +850,50 @@ class WorkflowTemplateSerializer(serializers.ModelSerializer):
                     template=instance,
                     order=task_data.pop("order", idx) or idx,
                     **task_data,
+                )
+        return instance
+
+
+class WorkflowAttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by_username = serializers.CharField(
+        source="uploaded_by.username", read_only=True, default=None
+    )
+    file_name = serializers.CharField(source="file.name", read_only=True)
+    file_size = serializers.SerializerMethodField()
+    file_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkflowAttachment
+        fields = [
+            "id",
+            "task",
+            "file",
+            "file_name",
+            "file_size",
+            "file_url",
+            "uploaded_by",
+            "uploaded_by_username",
+            "uploaded_at",
+            "description",
+        ]
+        read_only_fields = [
+            "id",
+            "file_name",
+            "file_size",
+            "file_url",
+            "uploaded_by",
+            "uploaded_by_username",
+            "uploaded_at",
+        ]
+
+    def get_file_size(self, obj):
+        try:
+            return obj.file.size
+        except (ValueError, OSError):
+            return 0
+
+    def get_file_url(self, obj):
+        try:
+            if obj.file:
+                return f"/api/lifecycle-attachments/{obj.id}/download/"
+            return None
