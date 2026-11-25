@@ -718,3 +718,75 @@ def cancel_workflow(workflow, actor, reason=""):
     workflow.save()
 
     record_audit(
+        workflow,
+        action="WORKFLOW_CANCELLED",
+        actor=actor,
+        previous_status=prev_status,
+        new_status="CANCELLED",
+        details=reason or "Workflow cancelled.",
+    )
+    return workflow
+
+
+@transaction.atomic
+def deactivate_employee_account(workflow, actor, force=False):
+    """
+    Authorized, auditable account deactivation for an offboarding workflow.
+    Preserves the Employee record and all historical attendance, leave,
+    payroll, and performance records.
+    """
+    if workflow.workflow_type != "OFFBOARDING":
+        raise ValidationError(
+            "Account deactivation is only applicable to offboarding workflows."
+        )
+    if workflow.status == "CANCELLED":
+        raise ValidationError("Cannot deactivate account for a cancelled workflow.")
+    if workflow.account_deactivated:
+        raise ValidationError("Account has already been deactivated for this workflow.")
+
+    today = date.today()
+    if (
+        not force
+        and workflow.last_working_day
+        and workflow.last_working_day > today
+    ):
+        raise ValidationError(
+            f"Cannot deactivate account before last working day ({workflow.last_working_day})."
+        )
+
+    employee = workflow.employee
+    linked_user = employee.user
+    if linked_user and linked_user.is_active:
+        linked_user.is_active = False
+        linked_user.save(update_fields=["is_active"])
+
+    if employee.is_active:
+        employee.is_active = False
+        employee.save(update_fields=["is_active"])
+
+    now = timezone.now()
+    workflow.account_deactivated = True
+    workflow.account_deactivated_at = now
+    workflow.account_deactivated_by = actor
+    workflow.save(
+        update_fields=[
+            "account_deactivated",
+            "account_deactivated_at",
+            "account_deactivated_by",
+            "updated_at",
+        ]
+    )
+
+    record_audit(
+        workflow,
+        action="ACCOUNT_DEACTIVATED",
+        actor=actor,
+        details=(
+            f"Deactivated login and employee status for {employee.full_name} "
+            f"(historical records preserved)."
+        ),
+    )
+    EmploymentEvent.objects.create(
+        employee=employee,
+        event_type="ACCOUNT_DEACTIVATED",
+        effective_date=today,
