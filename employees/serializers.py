@@ -803,3 +803,50 @@ class WorkflowTemplateSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkflowTemplate
         fields = [
+            "id",
+            "name",
+            "workflow_type",
+            "workflow_type_display",
+            "department",
+            "department_name",
+            "job_role",
+            "description",
+            "is_active",
+            "is_default",
+            "created_by",
+            "created_by_username",
+            "tasks",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "created_by",
+            "created_by_username",
+            "created_at",
+            "updated_at",
+        ]
+
+    def create(self, validated_data):
+        tasks_data = validated_data.pop("tasks", [])
+        template = WorkflowTemplate.objects.create(**validated_data)
+        for idx, task_data in enumerate(tasks_data, start=1):
+            WorkflowTemplateTask.objects.create(
+                template=template,
+                order=task_data.pop("order", idx) or idx,
+                **task_data,
+            )
+        return template
+
+    def update(self, instance, validated_data):
+        tasks_data = validated_data.pop("tasks", None)
+        for attr, val in validated_data.items():
+            setattr(instance, attr, val)
+        instance.save()
+        if tasks_data is not None:
+            instance.tasks.all().delete()
+            for idx, task_data in enumerate(tasks_data, start=1):
+                WorkflowTemplateTask.objects.create(
+                    template=instance,
+                    order=task_data.pop("order", idx) or idx,
+                    **task_data,
