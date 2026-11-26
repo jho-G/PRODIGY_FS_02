@@ -1038,3 +1038,50 @@ class WorkflowAuditLogSerializer(serializers.ModelSerializer):
             "previous_assignee_username",
             "new_assignee",
             "new_assignee_username",
+            "details",
+            "created_at",
+        ]
+
+
+class LifecycleWorkflowSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    employee_id_code = serializers.CharField(
+        source="employee.employee_id", read_only=True
+    )
+    employee_email = serializers.EmailField(source="employee.email", read_only=True)
+    employee_position = serializers.CharField(
+        source="employee.position", read_only=True
+    )
+    employee_is_active = serializers.BooleanField(
+        source="employee.is_active", read_only=True
+    )
+    department_id = serializers.IntegerField(
+        source="employee.department_id", read_only=True, default=None
+    )
+    department_name = serializers.CharField(
+        source="employee.department.name", read_only=True, default=None
+    )
+    manager_name = serializers.CharField(
+        source="employee.manager.full_name", read_only=True, default=None
+    )
+    template_name = serializers.CharField(
+        source="template.name", read_only=True, default=None
+    )
+    initiated_by_username = serializers.CharField(
+        source="initiated_by.username", read_only=True, default=None
+    )
+    approved_by_username = serializers.CharField(
+        source="approved_by.username", read_only=True, default=None
+    )
+    cancelled_by_username = serializers.CharField(
+        source="cancelled_by.username", read_only=True, default=None
+    )
+    account_deactivated_by_username = serializers.CharField(
+        source="account_deactivated_by.username", read_only=True, default=None
+    )
+    workflow_type_display = serializers.CharField(
+        source="get_workflow_type_display", read_only=True
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    total_tasks = serializers.IntegerField(read_only=True)
+    completed_tasks = serializers.IntegerField(read_only=True)
