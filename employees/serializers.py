@@ -944,3 +944,50 @@ class WorkflowTaskSerializer(serializers.ModelSerializer):
             "id",
             "workflow",
             "workflow_type",
+            "employee_id",
+            "employee_name",
+            "title",
+            "description",
+            "assigned_to",
+            "assigned_to_username",
+            "assigned_to_name",
+            "assigned_role",
+            "status",
+            "status_display",
+            "priority",
+            "priority_display",
+            "due_date",
+            "is_overdue",
+            "is_mandatory",
+            "requires_approval",
+            "approved_by",
+            "approved_by_username",
+            "approved_at",
+            "completed_by",
+            "completed_by_username",
+            "completed_at",
+            "completion_notes",
+            "order",
+            "attachments",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "approved_by",
+            "approved_by_username",
+            "approved_at",
+            "completed_by",
+            "completed_by_username",
+            "completed_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_assigned_to_name(self, obj):
+        if not obj.assigned_to:
+            return None
+        full = obj.assigned_to.get_full_name()
+        return full if full else obj.assigned_to.username
+
+
