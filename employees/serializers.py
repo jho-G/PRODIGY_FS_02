@@ -991,3 +991,50 @@ class WorkflowTaskSerializer(serializers.ModelSerializer):
         return full if full else obj.assigned_to.username
 
 
+class WorkflowAuditLogSerializer(serializers.ModelSerializer):
+    actor_username = serializers.CharField(
+        source="actor.username", read_only=True, default=None
+    )
+    previous_assignee_username = serializers.CharField(
+        source="previous_assignee.username", read_only=True, default=None
+    )
+    new_assignee_username = serializers.CharField(
+        source="new_assignee.username", read_only=True, default=None
+    )
+    task_title = serializers.CharField(
+        source="task.title", read_only=True, default=None
+    )
+
+    class Meta:
+        model = WorkflowAuditLog
+        fields = [
+            "id",
+            "workflow",
+            "task",
+            "task_title",
+            "actor",
+            "actor_username",
+            "action",
+            "previous_status",
+            "new_status",
+            "previous_assignee",
+            "previous_assignee_username",
+            "new_assignee",
+            "new_assignee_username",
+            "details",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "workflow",
+            "task",
+            "task_title",
+            "actor",
+            "actor_username",
+            "action",
+            "previous_status",
+            "new_status",
+            "previous_assignee",
+            "previous_assignee_username",
+            "new_assignee",
+            "new_assignee_username",
