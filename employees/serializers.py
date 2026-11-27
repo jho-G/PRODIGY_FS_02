@@ -1085,3 +1085,50 @@ class LifecycleWorkflowSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     total_tasks = serializers.IntegerField(read_only=True)
     completed_tasks = serializers.IntegerField(read_only=True)
+    pending_tasks = serializers.IntegerField(read_only=True)
+    overdue_tasks = serializers.IntegerField(read_only=True)
+    completion_percentage = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = LifecycleWorkflow
+        fields = [
+            "id",
+            "employee",
+            "employee_name",
+            "employee_id_code",
+            "employee_email",
+            "employee_position",
+            "employee_is_active",
+            "department_id",
+            "department_name",
+            "manager_name",
+            "workflow_type",
+            "workflow_type_display",
+            "template",
+            "template_name",
+            "status",
+            "status_display",
+            "start_date",
+            "target_completion_date",
+            "last_working_day",
+            "completed_at",
+            "initiated_by",
+            "initiated_by_username",
+            "approved_by",
+            "approved_by_username",
+            "approved_at",
+            "cancelled_by",
+            "cancelled_by_username",
+            "cancelled_at",
+            "reason",
+            "notes",
+            "account_deactivated",
+            "account_deactivated_at",
+            "account_deactivated_by",
+            "account_deactivated_by_username",
+            "total_tasks",
+            "completed_tasks",
+            "pending_tasks",
+            "overdue_tasks",
+            "completion_percentage",
+            "created_at",
