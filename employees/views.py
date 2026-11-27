@@ -2444,3 +2444,44 @@ def _accessible_workflows_queryset(user):
             Q(employee=own_emp) | Q(tasks__assigned_to=user)
         ).distinct()
 
+    return qs.filter(tasks__assigned_to=user).distinct()
+
+
+def _can_modify_task(user, task):
+    """True if user is HR/Admin, the task assignee, or direct manager of the employee."""
+    if is_hr_or_above(user):
+        return True
+    if task.assigned_to_id == user.id:
+        return True
+    return bool(
+        get_role(user) == ROLE_MANAGER
+        and is_direct_manager(user, task.workflow.employee)
+    )
+
+
+class WorkflowTemplateViewSet(viewsets.ModelViewSet):
+    """
+    Reusable onboarding/offboarding workflow templates.
+    Reads: any authenticated user. Writes: HR / Admin only.
+    """
+
+    serializer_class = WorkflowTemplateSerializer
+    permission_classes = [IsAuthenticatedReadOnlyOrHROrAdmin]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["name", "workflow_type", "created_at"]
+    ordering = ["workflow_type", "name"]
+
+    def get_queryset(self):
+        qs = WorkflowTemplate.objects.select_related(
+            "department", "created_by"
+        ).prefetch_related("tasks")
+        wf_type = self.request.query_params.get("workflow_type")
+        if wf_type:
+            qs = qs.filter(workflow_type=wf_type.upper())
+        dept = self.request.query_params.get("department")
+        if dept:
+            qs = qs.filter(department_id=dept)
+        is_active = self.request.query_params.get("is_active")
+        if is_active in ("true", "false"):
+            qs = qs.filter(is_active=(is_active == "true"))
+        search = self.request.query_params.get("search")
