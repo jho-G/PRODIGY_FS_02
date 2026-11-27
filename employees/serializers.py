@@ -1132,3 +1132,50 @@ class LifecycleWorkflowSerializer(serializers.ModelSerializer):
             "overdue_tasks",
             "completion_percentage",
             "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "completed_at",
+            "initiated_by",
+            "approved_by",
+            "approved_at",
+            "cancelled_by",
+            "cancelled_at",
+            "account_deactivated",
+            "account_deactivated_at",
+            "account_deactivated_by",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class LifecycleWorkflowDetailSerializer(LifecycleWorkflowSerializer):
+    tasks = WorkflowTaskSerializer(many=True, read_only=True)
+    audit_logs = WorkflowAuditLogSerializer(many=True, read_only=True)
+
+    class Meta(LifecycleWorkflowSerializer.Meta):
+        fields = LifecycleWorkflowSerializer.Meta.fields + ["tasks", "audit_logs"]
+
+
+class InitiateOnboardingSerializer(serializers.Serializer):
+    employee = serializers.PrimaryKeyRelatedField(queryset=Employee.objects.all())
+    template = serializers.PrimaryKeyRelatedField(
+        queryset=WorkflowTemplate.objects.all(), required=False, allow_null=True
+    )
+    start_date = serializers.DateField(required=False, allow_null=True)
+    target_completion_date = serializers.DateField(required=False, allow_null=True)
+    reason = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+
+
+class InitiateOffboardingSerializer(serializers.Serializer):
+    employee = serializers.PrimaryKeyRelatedField(queryset=Employee.objects.all())
+    reason = serializers.CharField(max_length=255)
+    last_working_day = serializers.DateField()
+    template = serializers.PrimaryKeyRelatedField(
+        queryset=WorkflowTemplate.objects.all(), required=False, allow_null=True
+    )
+    start_date = serializers.DateField(required=False, allow_null=True)
+    target_completion_date = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
