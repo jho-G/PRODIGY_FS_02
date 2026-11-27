@@ -2526,3 +2526,44 @@ class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
             qs = qs.filter(status=wf_status.upper())
 
         dept = params.get("department")
+        if dept:
+            qs = qs.filter(employee__department_id=dept)
+
+        employee = params.get("employee")
+        if employee:
+            qs = qs.filter(employee_id=employee)
+
+        search = params.get("search")
+        if search:
+            qs = qs.filter(
+                Q(employee__first_name__icontains=search)
+                | Q(employee__last_name__icontains=search)
+                | Q(employee__employee_id__icontains=search)
+                | Q(employee__position__icontains=search)
+                | Q(reason__icontains=search)
+            )
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        return Response(
+            {
+                "detail": "Use /api/lifecycle-workflows/initiate-onboarding/ or "
+                "/api/lifecycle-workflows/initiate-offboarding/."
+            },
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can update workflows.")
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can update workflows.")
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        return Response(
+            {"detail": "Workflows cannot be deleted; use the cancel action instead."},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
