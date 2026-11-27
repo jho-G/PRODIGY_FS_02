@@ -2485,3 +2485,44 @@ class WorkflowTemplateViewSet(viewsets.ModelViewSet):
         if is_active in ("true", "false"):
             qs = qs.filter(is_active=(is_active == "true"))
         search = self.request.query_params.get("search")
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search)
+                | Q(job_role__icontains=search)
+                | Q(description__icontains=search)
+            )
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
+    """
+    Manage employee onboarding and offboarding workflows.
+    RBAC-scoped per role; critical transitions use transactional services.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["created_at", "start_date", "target_completion_date", "status"]
+    ordering = ["-created_at"]
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return LifecycleWorkflowDetailSerializer
+        return LifecycleWorkflowSerializer
+
+    def get_queryset(self):
+        qs = _accessible_workflows_queryset(self.request.user)
+        params = self.request.query_params
+
+        wf_type = params.get("workflow_type")
+        if wf_type:
+            qs = qs.filter(workflow_type=wf_type.upper())
+
+        wf_status = params.get("status")
+        if wf_status:
+            qs = qs.filter(status=wf_status.upper())
+
+        dept = params.get("department")
