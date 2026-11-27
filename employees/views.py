@@ -1,5 +1,6 @@
 import os
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, DecimalField, Max, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse
@@ -22,6 +23,7 @@ from .models import (
     EmploymentEvent,
     Holiday,
     LeaveRequest,
+    LifecycleWorkflow,
     Notification,
     OfficeLocation,
     OvertimeRecord,
@@ -29,6 +31,9 @@ from .models import (
     PerformanceReview,
     Shift,
     ShiftAssignment,
+    WorkflowAttachment,
+    WorkflowTask,
+    WorkflowTemplate,
 )
 from .notifications import (
     notify_document_uploaded,
@@ -45,6 +50,8 @@ from .permissions import (
     IsHROrAdmin,
     IsManagerOrAbove,
     get_role,
+    is_admin,
+    is_direct_manager,
     is_hr_or_above,
     is_manager_or_above,
 )
@@ -55,7 +62,11 @@ from .serializers import (
     EmployeeSerializer,
     EmploymentEventSerializer,
     HolidaySerializer,
+    InitiateOffboardingSerializer,
+    InitiateOnboardingSerializer,
     LeaveRequestSerializer,
+    LifecycleWorkflowDetailSerializer,
+    LifecycleWorkflowSerializer,
     LoginSerializer,
     NotificationSerializer,
     OfficeLocationSerializer,
@@ -65,6 +76,35 @@ from .serializers import (
     ShiftAssignmentSerializer,
     ShiftSerializer,
     UserSerializer,
+    WorkflowAttachmentSerializer,
+    WorkflowAuditLogSerializer,
+    WorkflowTaskSerializer,
+    WorkflowTemplateSerializer,
+)
+from .services.lifecycle import (
+    approve_task as lifecycle_approve_task,
+)
+from .services.lifecycle import (
+    assign_task as lifecycle_assign_task,
+)
+from .services.lifecycle import (
+    cancel_workflow as lifecycle_cancel_workflow,
+)
+from .services.lifecycle import (
+    check_task_deadlines,
+    get_offboarding_hr_summary,
+    initiate_offboarding,
+    initiate_onboarding,
+    record_audit,
+)
+from .services.lifecycle import (
+    complete_workflow as lifecycle_complete_workflow,
+)
+from .services.lifecycle import (
+    deactivate_employee_account as lifecycle_deactivate_account,
+)
+from .services.lifecycle import (
+    update_task_status as lifecycle_update_task_status,
 )
 
 
@@ -2360,3 +2400,47 @@ class OvertimeRecordViewSet(viewsets.ModelViewSet):
         rec.approved_at = timezone.now()
         rec.save()
         return Response(OvertimeRecordSerializer(rec).data, status=status.HTTP_200_OK)
+
+
+# ---------------------------------------------------------------------------
+# Employee Lifecycle (Onboarding & Offboarding) ViewSets
+# ---------------------------------------------------------------------------
+
+
+def _accessible_workflows_queryset(user):
+    """
+    Scope LifecycleWorkflow queryset according to RBAC:
+    - ADMIN / HR: all workflows
+    - MANAGER: direct reports' workflows + workflows with tasks assigned to them
+    - EMPLOYEE: own workflow + workflows with tasks assigned to them
+    """
+    qs = LifecycleWorkflow.objects.select_related(
+        "employee",
+        "employee__department",
+        "employee__manager",
+        "template",
+        "initiated_by",
+        "approved_by",
+        "cancelled_by",
+        "account_deactivated_by",
+    ).prefetch_related("tasks", "tasks__attachments", "tasks__assigned_to")
+
+    if is_hr_or_above(user):
+        return qs
+
+    profile = getattr(user, "profile", None)
+    own_emp = profile.employee if profile else None
+    role = get_role(user)
+
+    if role == ROLE_MANAGER and own_emp:
+        return qs.filter(
+            Q(employee__manager=own_emp)
+            | Q(employee=own_emp)
+            | Q(tasks__assigned_to=user)
+        ).distinct()
+
+    if own_emp:
+        return qs.filter(
+            Q(employee=own_emp) | Q(tasks__assigned_to=user)
+        ).distinct()
+
