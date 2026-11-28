@@ -2567,3 +2567,44 @@ class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
         return Response(
             {"detail": "Workflows cannot be deleted; use the cancel action instead."},
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="initiate-onboarding")
+    def initiate_onboarding_action(self, request):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can initiate onboarding.")
+        serializer = InitiateOnboardingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            workflow = initiate_onboarding(
+                employee=data["employee"],
+                initiated_by=request.user,
+                template=data.get("template"),
+                start_date=data.get("start_date"),
+                target_completion_date=data.get("target_completion_date"),
+                reason=data.get("reason", ""),
+                notes=data.get("notes", ""),
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="initiate-offboarding")
+    def initiate_offboarding_action(self, request):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can initiate offboarding.")
+        serializer = InitiateOffboardingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            workflow = initiate_offboarding(
+                employee=data["employee"],
+                initiated_by=request.user,
+                reason=data["reason"],
+                last_working_day=data["last_working_day"],
+                template=data.get("template"),
+                start_date=data.get("start_date"),
