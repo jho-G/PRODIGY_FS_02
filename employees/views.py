@@ -2608,3 +2608,44 @@ class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
                 last_working_day=data["last_working_day"],
                 template=data.get("template"),
                 start_date=data.get("start_date"),
+                target_completion_date=data.get("target_completion_date"),
+                notes=data.get("notes", ""),
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied(
+                "Only HR or Admin can approve and complete workflows."
+            )
+        workflow = self.get_object()
+        notes = request.data.get("notes", "")
+        try:
+            workflow = lifecycle_complete_workflow(workflow, request.user, notes=notes)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel(self, request, pk=None):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can cancel workflows.")
+        workflow = self.get_object()
+        reason = request.data.get("reason", "")
+        try:
+            workflow = lifecycle_cancel_workflow(workflow, request.user, reason=reason)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["post"], url_path="deactivate-account")
