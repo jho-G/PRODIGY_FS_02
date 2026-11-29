@@ -2649,3 +2649,44 @@ class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=True, methods=["post"], url_path="deactivate-account")
+    def deactivate_account(self, request, pk=None):
+        if not is_admin(request.user):
+            raise PermissionDenied(
+                "Only Administrators can deactivate employee accounts."
+            )
+        workflow = self.get_object()
+        force = bool(request.data.get("force", False))
+        try:
+            workflow = lifecycle_deactivate_account(
+                workflow, request.user, force=force
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["get"], url_path="offboarding-summary")
+    def offboarding_summary(self, request, pk=None):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied(
+                "Only HR or Admin can access offboarding payroll and leave summaries."
+            )
+        workflow = self.get_object()
+        return Response(
+            get_offboarding_hr_summary(workflow.employee), status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["get"], url_path="audit-logs")
+    def audit_logs(self, request, pk=None):
+        workflow = self.get_object()
+        logs = workflow.audit_logs.select_related(
+            "actor", "task", "previous_assignee", "new_assignee"
+        ).all()
+        return Response(
+            WorkflowAuditLogSerializer(logs, many=True).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=False, methods=["get"], url_path="stats")
+    def stats(self, request):
+        qs = _accessible_workflows_queryset(request.user)
