@@ -2772,3 +2772,44 @@ class WorkflowTaskViewSet(viewsets.ModelViewSet):
         )
         params = self.request.query_params
         workflow_id = params.get("workflow")
+        if workflow_id:
+            qs = qs.filter(workflow_id=workflow_id)
+        task_status = params.get("status")
+        if task_status:
+            qs = qs.filter(status=task_status.upper())
+        priority = params.get("priority")
+        if priority:
+            qs = qs.filter(priority=priority.upper())
+        assigned_to = params.get("assigned_to")
+        if assigned_to:
+            qs = qs.filter(assigned_to_id=assigned_to)
+        if params.get("my_tasks", "").lower() == "true":
+            profile = getattr(self.request.user, "profile", None)
+            own_emp = profile.employee if profile else None
+            if own_emp:
+                qs = qs.filter(
+                    Q(assigned_to=self.request.user) | Q(workflow__employee=own_emp)
+                )
+            else:
+                qs = qs.filter(assigned_to=self.request.user)
+        if params.get("overdue", "").lower() == "true":
+            today = timezone.localdate()
+            qs = qs.filter(due_date__isnull=False, due_date__lt=today).exclude(
+                status="COMPLETED"
+            )
+        return qs
+
+    def perform_create(self, serializer):
+        if not is_hr_or_above(self.request.user):
+            raise PermissionDenied("Only HR or Admin can add workflow tasks.")
+        task = serializer.save()
+        record_audit(
+            task.workflow,
+            action="TASK_CREATED",
+            actor=self.request.user,
+            task=task,
+            new_status=task.status,
+            new_assignee=task.assigned_to,
+            details=f"Task '{task.title}' added.",
+        )
+
