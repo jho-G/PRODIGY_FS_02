@@ -2731,3 +2731,44 @@ class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
                 "active_offboarding": active_offboarding,
                 "completed_workflows": completed_workflows,
                 "cancelled_workflows": cancelled_workflows,
+                "pending_approvals": pending_approvals,
+                "overdue_tasks": overdue_tasks,
+                "average_completion_percentage": avg_completion,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=["post"], url_path="check-deadlines")
+    def check_deadlines(self, request):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can trigger deadline checks.")
+        result = check_task_deadlines()
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class WorkflowTaskViewSet(viewsets.ModelViewSet):
+    """
+    Manage tasks inside lifecycle workflows with strict RBAC enforcement.
+    """
+
+    serializer_class = WorkflowTaskSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["order", "due_date", "priority", "status", "created_at"]
+    ordering = ["order", "due_date", "id"]
+
+    def get_queryset(self):
+        accessible_workflows = _accessible_workflows_queryset(self.request.user)
+        qs = (
+            WorkflowTask.objects.select_related(
+                "workflow",
+                "workflow__employee",
+                "assigned_to",
+                "approved_by",
+                "completed_by",
+            )
+            .prefetch_related("attachments", "attachments__uploaded_by")
+            .filter(workflow__in=accessible_workflows)
+        )
+        params = self.request.query_params
+        workflow_id = params.get("workflow")
