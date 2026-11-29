@@ -2690,3 +2690,44 @@ class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="stats")
     def stats(self, request):
         qs = _accessible_workflows_queryset(request.user)
+        active_onboarding = qs.filter(
+            workflow_type="ONBOARDING",
+            status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+        ).count()
+        active_offboarding = qs.filter(
+            workflow_type="OFFBOARDING",
+            status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+        ).count()
+        completed_workflows = qs.filter(status="COMPLETED").count()
+        cancelled_workflows = qs.filter(status="CANCELLED").count()
+        pending_approvals = qs.filter(status="PENDING_APPROVAL").count()
+
+        today = timezone.localdate()
+        overdue_tasks = (
+            WorkflowTask.objects.filter(
+                workflow__in=qs,
+                workflow__status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+                due_date__isnull=False,
+                due_date__lt=today,
+            )
+            .exclude(status="COMPLETED")
+            .count()
+        )
+
+        workflows_list = list(qs.prefetch_related("tasks"))
+        avg_completion = (
+            round(
+                sum(w.completion_percentage for w in workflows_list)
+                / len(workflows_list)
+            )
+            if workflows_list
+            else 0
+        )
+
+        return Response(
+            {
+                "total_workflows": len(workflows_list),
+                "active_onboarding": active_onboarding,
+                "active_offboarding": active_offboarding,
+                "completed_workflows": completed_workflows,
+                "cancelled_workflows": cancelled_workflows,
