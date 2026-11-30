@@ -2895,3 +2895,44 @@ class WorkflowTaskViewSet(viewsets.ModelViewSet):
             except User.DoesNotExist as exc:
                 raise ValidationError(
                     {"assigned_to": "Active user not found."}
+                ) from exc
+        try:
+            task = lifecycle_assign_task(task, new_assignee, user)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="approve")
+    def approve(self, request, pk=None):
+        task = self.get_object()
+        user = request.user
+        if not (
+            is_hr_or_above(user)
+            or (
+                get_role(user) == ROLE_MANAGER
+                and is_direct_manager(user, task.workflow.employee)
+            )
+        ):
+            raise PermissionDenied("Only HR/Admin or direct managers can approve tasks.")
+        notes = request.data.get("notes", "")
+        try:
+            task = lifecycle_approve_task(task, user, notes=notes)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="attachments")
+    def upload_attachment(self, request, pk=None):
+        task = self.get_object()
+        profile = getattr(request.user, "profile", None)
+        own_emp = profile.employee if profile else None
+        is_workflow_owner = bool(own_emp and task.workflow.employee_id == own_emp.id)
+        if not (_can_modify_task(request.user, task) or is_workflow_owner):
+            raise PermissionDenied(
+                "You do not have permission to upload attachments to this task."
+            )
+        payload = {
+            "task": task.id,
+            "file": request.FILES.get("file"),
+            "description": request.data.get("description", ""),
+        }
