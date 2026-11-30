@@ -2854,3 +2854,44 @@ class WorkflowTaskViewSet(viewsets.ModelViewSet):
         try:
             task = lifecycle_update_task_status(
                 task, new_status, request.user, completion_notes=notes
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        task = self.get_object()
+        if not _can_modify_task(request.user, task):
+            raise PermissionDenied("You do not have permission to complete this task.")
+        notes = request.data.get("completion_notes", "")
+        try:
+            task = lifecycle_update_task_status(
+                task, "COMPLETED", request.user, completion_notes=notes
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="assign")
+    def assign(self, request, pk=None):
+        task = self.get_object()
+        user = request.user
+        if not (
+            is_hr_or_above(user)
+            or (
+                get_role(user) == ROLE_MANAGER
+                and is_direct_manager(user, task.workflow.employee)
+            )
+        ):
+            raise PermissionDenied("You do not have permission to reassign this task.")
+        assignee_id = request.data.get("assigned_to")
+        new_assignee = None
+        if assignee_id is not None and assignee_id != "":
+            from django.contrib.auth.models import User
+
+            try:
+                new_assignee = User.objects.get(pk=assignee_id, is_active=True)
+            except User.DoesNotExist as exc:
+                raise ValidationError(
+                    {"assigned_to": "Active user not found."}
