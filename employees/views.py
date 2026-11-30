@@ -2936,3 +2936,45 @@ class WorkflowTaskViewSet(viewsets.ModelViewSet):
             "file": request.FILES.get("file"),
             "description": request.data.get("description", ""),
         }
+        serializer = WorkflowAttachmentSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        attachment = serializer.save(uploaded_by=request.user)
+        record_audit(
+            task.workflow,
+            action="ATTACHMENT_UPLOADED",
+            actor=request.user,
+            task=task,
+            details=f"Uploaded '{os.path.basename(attachment.file.name)}'.",
+        )
+        return Response(
+            WorkflowAttachmentSerializer(attachment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class WorkflowAttachmentViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Secure access and download for workflow task attachments.
+    """
+
+    serializer_class = WorkflowAttachmentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        accessible_workflows = _accessible_workflows_queryset(self.request.user)
+        return WorkflowAttachment.objects.select_related(
+            "task", "task__workflow", "uploaded_by"
+        ).filter(task__workflow__in=accessible_workflows)
+
+    @action(detail=True, methods=["get"], url_path="download")
+    def download(self, request, pk=None):
+        attachment = self.get_object()
+        if not attachment.file:
+            raise Http404("Attachment file not found.")
+        filename = os.path.basename(attachment.file.name)
+        response = FileResponse(
+            attachment.file.open("rb"), as_attachment=False, filename=filename
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        return response
