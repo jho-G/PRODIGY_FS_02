@@ -611,3 +611,66 @@ export const workflowTaskApi = {
   },
   create: async (data) => {
     const response = await api.post('lifecycle-tasks/', data);
+    return response.data;
+  },
+  updateStatus: async (id, status, completion_notes) => {
+    const payload = { status };
+    if (completion_notes !== undefined) payload.completion_notes = completion_notes;
+    const response = await api.post(`lifecycle-tasks/${id}/update-status/`, payload);
+    return response.data;
+  },
+  complete: async (id, completion_notes = '') => {
+    const response = await api.post(`lifecycle-tasks/${id}/complete/`, { completion_notes });
+    return response.data;
+  },
+  assign: async (id, assigned_to) => {
+    const response = await api.post(`lifecycle-tasks/${id}/assign/`, { assigned_to });
+    return response.data;
+  },
+  approve: async (id, notes = '') => {
+    const response = await api.post(`lifecycle-tasks/${id}/approve/`, { notes });
+    return response.data;
+  },
+  uploadAttachment: async (id, formData) => {
+    const response = await api.post(`lifecycle-tasks/${id}/attachments/`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  },
+  delete: async (id) => {
+    const response = await api.delete(`lifecycle-tasks/${id}/`);
+    return response.data;
+  },
+};
+
+export const workflowTemplateApi = {
+  getAll: async (params = {}) => {
+    const response = await api.get('lifecycle-templates/', { params });
+    return response.data;
+  },
+  getById: async (id) => {
+    const response = await api.get(`lifecycle-templates/${id}/`);
+    return response.data;
+  },
+  create: async (data) => {
+    const response = await api.post('lifecycle-templates/', data);
+    return response.data;
+  },
+  update: async (id, data) => {
+    const response = await api.patch(`lifecycle-templates/${id}/`, data);
+    return response.data;
+  },
+  delete: async (id) => {
+    const response = await api.delete(`lifecycle-templates/${id}/`);
+    return response.data;
+  },
+};
+
+export const workflowAttachmentApi = {
+  download: async (id) => {
+    const response = await api.get(`lifecycle-attachments/${id}/download/`, {
+      responseType: 'blob',
+    });
+    return response.data;
+  },
+};
