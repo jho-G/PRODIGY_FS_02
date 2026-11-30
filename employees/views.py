@@ -2813,3 +2813,44 @@ class WorkflowTaskViewSet(viewsets.ModelViewSet):
             details=f"Task '{task.title}' added.",
         )
 
+    def perform_update(self, serializer):
+        task = self.get_object()
+        if not _can_modify_task(self.request.user, task):
+            raise PermissionDenied("You do not have permission to update this task.")
+        if not is_hr_or_above(self.request.user):
+            # Non-HR users can only update status and completion_notes
+            allowed_keys = {"status", "completion_notes"}
+            extra = set(self.request.data.keys()) - allowed_keys
+            if extra:
+                raise PermissionDenied(
+                    "You can only update task status and completion notes."
+                )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if not is_hr_or_above(self.request.user):
+            raise PermissionDenied("Only HR or Admin can delete workflow tasks.")
+        record_audit(
+            instance.workflow,
+            action="TASK_DELETED",
+            actor=self.request.user,
+            previous_status=instance.status,
+            details=f"Task '{instance.title}' deleted.",
+        )
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="update-status")
+    def update_status(self, request, pk=None):
+        task = self.get_object()
+        if not _can_modify_task(request.user, task):
+            raise PermissionDenied("You do not have permission to update this task.")
+        new_status = (request.data.get("status") or "").upper()
+        valid = {choice[0] for choice in WorkflowTask.STATUS_CHOICES}
+        if new_status not in valid:
+            raise ValidationError(
+                {"status": f"Invalid status. Choose from: {', '.join(sorted(valid))}."}
+            )
+        notes = request.data.get("completion_notes")
+        try:
+            task = lifecycle_update_task_status(
+                task, new_status, request.user, completion_notes=notes
