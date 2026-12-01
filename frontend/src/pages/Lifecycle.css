@@ -145,3 +145,76 @@
   font-size: 0.9rem;
   background: var(--bg-input);
   color: var(--text-primary);
+}
+
+.lifecycle-table-wrap {
+  overflow-x: auto;
+}
+
+.lifecycle-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.lifecycle-table th,
+.lifecycle-table td {
+  padding: 12px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.lifecycle-table th {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.lifecycle-table tbody tr:hover {
+  background: #fafafa;
+}
+
+.badge-mono {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1px solid var(--border-color);
+  background: var(--primary-light);
+  color: var(--text-primary);
+}
+
+.badge-mono.solid {
+  background: #000000;
+  color: #ffffff;
+  border-color: #000000;
+}
+
+.badge-mono.outline {
+  background: #ffffff;
+  color: #09090b;
+  border-color: #09090b;
+}
+
+.badge-mono.muted {
+  background: #f4f4f5;
+  color: #52525b;
+}
+
+.progress-bar-wrap {
+  width: 100%;
+  min-width: 110px;
+  height: 8px;
+  background: #e4e4e7;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: #000000;
