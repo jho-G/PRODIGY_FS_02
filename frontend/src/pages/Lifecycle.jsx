@@ -256,3 +256,132 @@ export default function Lifecycle() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleTaskStatusChange = async (taskId, newStatus) => {
+    try {
+      const notes = taskNotesDraft[taskId];
+      await workflowTaskApi.updateStatus(taskId, newStatus, notes);
+      showToast(`Task updated to ${TASK_STATUS_LABELS[newStatus] || newStatus}.`);
+      if (selectedWorkflow) {
+        await loadWorkflowDetail(selectedWorkflow.id);
+      }
+      await loadCoreData();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to update task.';
+      showToast(Array.isArray(msg) ? msg.join(' ') : msg, 'error');
+    }
+  };
+
+  const handleApproveTask = async (taskId) => {
+    try {
+      await workflowTaskApi.approve(taskId);
+      showToast('Task approved.');
+      if (selectedWorkflow) {
+        await loadWorkflowDetail(selectedWorkflow.id);
+      }
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to approve task.';
+      showToast(Array.isArray(msg) ? msg.join(' ') : msg, 'error');
+    }
+  };
+
+  const handleUploadAttachment = async (taskId, file) => {
+    if (!file) return;
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      await workflowTaskApi.uploadAttachment(taskId, formData);
+      showToast('Document uploaded successfully.');
+      if (selectedWorkflow) {
+        await loadWorkflowDetail(selectedWorkflow.id);
+      }
+      await loadCoreData();
+    } catch (err) {
+      const msg =
+        err.response?.data?.file?.[0] ||
+        err.response?.data?.detail ||
+        'Failed to upload attachment.';
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleDownloadAttachment = async (att) => {
+    try {
+      const blob = await workflowAttachmentApi.download(att.id);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = att.file_name?.split('/').pop() || 'attachment';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      showToast('Failed to download attachment.', 'error');
+    }
+  };
+
+  const handleCompleteWorkflow = async () => {
+    if (!selectedWorkflow) return;
+    try {
+      await lifecycleApi.complete(selectedWorkflow.id);
+      showToast('Workflow approved and marked completed.');
+      await loadWorkflowDetail(selectedWorkflow.id);
+      await loadCoreData();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Cannot complete workflow.';
+      showToast(Array.isArray(msg) ? msg.join(' ') : msg, 'error');
+    }
+  };
+
+  const handleCancelWorkflow = async () => {
+    if (!selectedWorkflow) return;
+    const reason = window.prompt('Reason for cancelling this workflow:') || '';
+    try {
+      await lifecycleApi.cancel(selectedWorkflow.id, reason);
+      showToast('Workflow cancelled.');
+      await loadWorkflowDetail(selectedWorkflow.id);
+      await loadCoreData();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to cancel workflow.';
+      showToast(Array.isArray(msg) ? msg.join(' ') : msg, 'error');
+    }
+  };
+
+  const handleDeactivateAccount = async (force = false) => {
+    if (!selectedWorkflow) return;
+    if (
+      !window.confirm(
+        `Deactivate user login and employee active status for ${selectedWorkflow.employee_name}? Historical records will be preserved.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await lifecycleApi.deactivateAccount(selectedWorkflow.id, force);
+      showToast('Employee account deactivated and recorded in audit trail.');
+      await loadWorkflowDetail(selectedWorkflow.id);
+      await loadCoreData();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Account deactivation failed.';
+      showToast(Array.isArray(msg) ? msg.join(' ') : msg, 'error');
+    }
+  };
+
+  const handleAddTask = async (e) => {
+    e.preventDefault();
+    if (!selectedWorkflow) return;
+    try {
+      setSubmitting(true);
+      await workflowTaskApi.create({
+        workflow: selectedWorkflow.id,
+        title: newTaskForm.title,
+        description: newTaskForm.description,
+        priority: newTaskForm.priority,
+        due_date: newTaskForm.due_date || null,
+        is_mandatory: newTaskForm.is_mandatory,
+        requires_approval: newTaskForm.requires_approval,
+      });
+      showToast('Task added to workflow.');
+      setShowTaskModal(false);
