@@ -385,3 +385,132 @@ export default function Lifecycle() {
       });
       showToast('Task added to workflow.');
       setShowTaskModal(false);
+      setNewTaskForm({
+        title: '',
+        description: '',
+        priority: 'MEDIUM',
+        due_date: '',
+        is_mandatory: true,
+        requires_approval: false,
+      });
+      await loadWorkflowDetail(selectedWorkflow.id);
+    } catch {
+      showToast('Failed to add task.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveTemplate = async (e) => {
+    e.preventDefault();
+    try {
+      setSubmitting(true);
+      const payload = {
+        ...templateForm,
+        department: templateForm.department ? parseInt(templateForm.department, 10) : null,
+        tasks: templateForm.tasks.filter((t) => t.title.trim()),
+      };
+      if (editingTemplate) {
+        await workflowTemplateApi.update(editingTemplate.id, payload);
+        showToast('Template updated.');
+      } else {
+        await workflowTemplateApi.create(payload);
+        showToast('Template created.');
+      }
+      setShowTemplateModal(false);
+      setEditingTemplate(null);
+      await loadCoreData();
+    } catch (err) {
+      const msg = err.response?.data?.name?.[0] || 'Failed to save template.';
+      showToast(msg, 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (tplId) => {
+    if (!window.confirm('Delete this workflow template?')) return;
+    try {
+      await workflowTemplateApi.delete(tplId);
+      showToast('Template deleted.');
+      await loadCoreData();
+    } catch {
+      showToast('Failed to delete template.', 'error');
+    }
+  };
+
+  const handleCheckDeadlines = async () => {
+    try {
+      const res = await lifecycleApi.checkDeadlines();
+      showToast(
+        `Deadline scan complete: ${res.overdue} overdue, ${res.approaching} approaching.`
+      );
+    } catch {
+      showToast('Failed to scan task deadlines.', 'error');
+    }
+  };
+
+  const renderTaskCard = (task) => (
+    <div key={task.id} className="task-item-card">
+      <div className="task-item-header">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong>{task.title}</strong>
+            <span className={`badge-mono ${task.status === 'COMPLETED' ? 'solid' : ''}`}>
+              {TASK_STATUS_LABELS[task.status] || task.status}
+            </span>
+            <span className="badge-mono muted">{task.priority}</span>
+            {task.is_mandatory && <span className="badge-mono outline">Mandatory</span>}
+            {task.requires_approval && (
+              <span className="badge-mono muted">
+                {task.approved_at ? 'Approved' : 'Needs Approval'}
+              </span>
+            )}
+            {task.is_overdue && (
+              <span className="badge-mono solid">
+                <AlertTriangle size={12} /> Overdue
+              </span>
+            )}
+          </div>
+          {task.description && (
+            <p style={{ fontSize: '0.85rem', marginTop: 4 }}>{task.description}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="task-item-meta">
+        <span>Assignee: {task.assigned_to_name || task.assigned_role || 'Unassigned'}</span>
+        <span>Due: {task.due_date || 'No deadline'}</span>
+        {task.completed_at && (
+          <span>
+            Completed: {new Date(task.completed_at).toLocaleDateString()} by{' '}
+            {task.completed_by_username}
+          </span>
+        )}
+      </div>
+
+      {task.completion_notes && (
+        <div style={{ fontSize: '0.84rem', background: '#f4f4f5', padding: '8px 12px', borderRadius: 6 }}>
+          <strong>Notes:</strong> {task.completion_notes}
+        </div>
+      )}
+
+      {/* Attachments */}
+      {task.attachments && task.attachments.length > 0 && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {task.attachments.map((att) => (
+            <button
+              key={att.id}
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+              onClick={() => handleDownloadAttachment(att)}
+            >
+              <Download size={13} />
+              <span>{att.file_name?.split('/').pop()}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Controls */}
