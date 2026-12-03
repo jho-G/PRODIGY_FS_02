@@ -772,3 +772,132 @@ export default function Lifecycle() {
                               />
                             </div>
                             <span>{wf.completion_percentage}%</span>
+                          </div>
+                        </td>
+                        <td>{wf.start_date}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '6px 12px', fontSize: '0.82rem' }}
+                            onClick={() => openWorkflowDetail(wf.id)}
+                          >
+                            View
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* WORKFLOW LIST TAB */}
+      {!loading && tab === 'workflows' && (
+        <div className="lifecycle-card">
+          <div className="lifecycle-filters">
+            <div className="lifecycle-search-box">
+              <Search size={16} />
+              <input
+                type="text"
+                placeholder="Search employee, ID, position, reason..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <select
+              className="lifecycle-select"
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+            >
+              <option value="">All Types</option>
+              <option value="ONBOARDING">Onboarding</option>
+              <option value="OFFBOARDING">Offboarding</option>
+            </select>
+            <select
+              className="lifecycle-select"
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+            >
+              <option value="">All Statuses</option>
+              <option value="IN_PROGRESS">In Progress</option>
+              <option value="PENDING_APPROVAL">Pending Approval</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="CANCELLED">Cancelled</option>
+            </select>
+            <select
+              className="lifecycle-select"
+              value={filterDept}
+              onChange={(e) => setFilterDept(e.target.value)}
+            >
+              <option value="">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {workflows.length === 0 ? (
+            <div className="lifecycle-empty">No matching workflows found.</div>
+          ) : (
+            <div className="lifecycle-table-wrap">
+              <table className="lifecycle-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Progress</th>
+                    <th>Overdue</th>
+                    <th>Target / LWD</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {workflows.map((wf) => (
+                    <tr key={wf.id}>
+                      <td>
+                        <strong>{wf.employee_name}</strong>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                          {wf.employee_id_code} · {wf.employee_position}
+                        </div>
+                      </td>
+                      <td>
+                        <span className="badge-mono outline">{wf.workflow_type_display}</span>
+                      </td>
+                      <td>
+                        <span className={`badge-mono ${wf.status === 'COMPLETED' ? 'solid' : ''}`}>
+                          {STATUS_LABELS[wf.status] || wf.status}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div className="progress-bar-wrap">
+                            <div
+                              className="progress-bar-fill"
+                              style={{ width: `${wf.completion_percentage}%` }}
+                            />
+                          </div>
+                          <span>
+                            {wf.completed_tasks}/{wf.total_tasks} ({wf.completion_percentage}%)
+                          </span>
+                        </div>
+                      </td>
+                      <td>{wf.overdue_tasks}</td>
+                      <td>{wf.last_working_day || wf.target_completion_date || '—'}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: '6px 12px', fontSize: '0.82rem' }}
+                          onClick={() => openWorkflowDetail(wf.id)}
+                        >
+                          Details
+                        </button>
+                      </td>
+                    </tr>
