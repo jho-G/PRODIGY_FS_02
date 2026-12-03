@@ -514,3 +514,132 @@ export default function Lifecycle() {
       )}
 
       {/* Controls */}
+      <div className="task-item-controls">
+        <select
+          className="lifecycle-select"
+          value={task.status}
+          onChange={(e) => handleTaskStatusChange(task.id, e.target.value)}
+          aria-label={`Status for ${task.title}`}
+        >
+          <option value="PENDING">Pending</option>
+          <option value="IN_PROGRESS">In Progress</option>
+          <option value="COMPLETED">Completed</option>
+          <option value="BLOCKED">Blocked</option>
+        </select>
+
+        <input
+          type="text"
+          placeholder="Add completion comment..."
+          value={taskNotesDraft[task.id] ?? ''}
+          onChange={(e) =>
+            setTaskNotesDraft((prev) => ({ ...prev, [task.id]: e.target.value }))
+          }
+          style={{
+            flex: 1,
+            minWidth: 160,
+            padding: '7px 10px',
+            border: '1px solid var(--border-color)',
+            borderRadius: 'var(--radius-md)',
+            fontSize: '0.85rem',
+          }}
+        />
+
+        <label className="btn btn-secondary" style={{ padding: '7px 12px', fontSize: '0.82rem' }}>
+          <Upload size={14} />
+          <span>Upload</span>
+          <input
+            type="file"
+            hidden
+            onChange={(e) => handleUploadAttachment(task.id, e.target.files?.[0])}
+          />
+        </label>
+
+        {(isHR || isManager) &&
+          task.requires_approval &&
+          task.status === 'COMPLETED' &&
+          !task.approved_at && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ padding: '7px 12px', fontSize: '0.82rem' }}
+              onClick={() => handleApproveTask(task.id)}
+            >
+              <CheckCircle2 size={14} />
+              <span>Approve</span>
+            </button>
+          )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="lifecycle-page">
+      <div className="lifecycle-header">
+        <div>
+          <h1>Employee Lifecycle</h1>
+          <p>
+            Manage employee onboarding, offboarding, checklists, approvals, and self-service tasks.
+          </p>
+        </div>
+
+        {isHR && (
+          <div className="lifecycle-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleCheckDeadlines}
+            >
+              <Clock size={16} />
+              <span>Scan Deadlines</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowOffboardModal(true)}
+            >
+              <UserMinus size={16} />
+              <span>Start Offboarding</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowOnboardModal(true)}
+            >
+              <UserPlus size={16} />
+              <span>Start Onboarding</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="lifecycle-tabs">
+        {(isHR || isManager) && (
+          <button
+            type="button"
+            className={`lifecycle-tab ${tab === 'dashboard' ? 'active' : ''}`}
+            onClick={() => {
+              setSelectedWorkflow(null);
+              navigate('/lifecycle');
+              setTab('dashboard');
+            }}
+          >
+            <GitPullRequest size={16} />
+            <span>Dashboard</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`lifecycle-tab ${tab === 'workflows' ? 'active' : ''}`}
+          onClick={() => {
+            setSelectedWorkflow(null);
+            navigate('/lifecycle');
+            setTab('workflows');
+          }}
+        >
+          <ClipboardList size={16} />
+          <span>Workflows</span>
+        </button>
+        <button
+          type="button"
+          className={`lifecycle-tab ${tab === 'my-tasks' ? 'active' : ''}`}
