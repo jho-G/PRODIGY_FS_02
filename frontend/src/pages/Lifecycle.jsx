@@ -643,3 +643,132 @@ export default function Lifecycle() {
         <button
           type="button"
           className={`lifecycle-tab ${tab === 'my-tasks' ? 'active' : ''}`}
+          onClick={() => {
+            setSelectedWorkflow(null);
+            navigate('/lifecycle');
+            setTab('my-tasks');
+          }}
+        >
+          <CheckSquare size={16} />
+          <span>My Tasks ({myTasks.length})</span>
+        </button>
+        {isHR && (
+          <button
+            type="button"
+            className={`lifecycle-tab ${tab === 'templates' ? 'active' : ''}`}
+            onClick={() => {
+              setSelectedWorkflow(null);
+              navigate('/lifecycle');
+              setTab('templates');
+            }}
+          >
+            <Layers size={16} />
+            <span>Templates</span>
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <div className="lifecycle-card" style={{ borderColor: '#000' }}>
+          <strong>Error:</strong> {error}
+        </div>
+      )}
+
+      {loading && !selectedWorkflow && (
+        <div className="lifecycle-empty">
+          <Loader2 size={28} className="spin" />
+          <p style={{ marginTop: 8 }}>Loading lifecycle workflows...</p>
+        </div>
+      )}
+
+      {/* DASHBOARD TAB */}
+      {!loading && tab === 'dashboard' && stats && (
+        <>
+          <div className="lifecycle-stats-grid">
+            <div className="lifecycle-stat-card">
+              <div className="lifecycle-stat-top">
+                <span>Active Onboarding</span>
+                <UserPlus size={16} />
+              </div>
+              <div className="lifecycle-stat-value">{stats.active_onboarding}</div>
+            </div>
+            <div className="lifecycle-stat-card">
+              <div className="lifecycle-stat-top">
+                <span>Active Offboarding</span>
+                <UserMinus size={16} />
+              </div>
+              <div className="lifecycle-stat-value">{stats.active_offboarding}</div>
+            </div>
+            <div className="lifecycle-stat-card">
+              <div className="lifecycle-stat-top">
+                <span>Completed</span>
+                <CheckCircle2 size={16} />
+              </div>
+              <div className="lifecycle-stat-value">{stats.completed_workflows}</div>
+            </div>
+            <div className="lifecycle-stat-card">
+              <div className="lifecycle-stat-top">
+                <span>Overdue Tasks</span>
+                <AlertTriangle size={16} />
+              </div>
+              <div className="lifecycle-stat-value">{stats.overdue_tasks}</div>
+            </div>
+            <div className="lifecycle-stat-card">
+              <div className="lifecycle-stat-top">
+                <span>Pending Approvals</span>
+                <Clock size={16} />
+              </div>
+              <div className="lifecycle-stat-value">{stats.pending_approvals}</div>
+            </div>
+            <div className="lifecycle-stat-card">
+              <div className="lifecycle-stat-top">
+                <span>Avg Completion</span>
+                <FileText size={16} />
+              </div>
+              <div className="lifecycle-stat-value">{stats.average_completion_percentage}%</div>
+            </div>
+          </div>
+
+          <div className="lifecycle-card">
+            <h3 style={{ marginBottom: 14 }}>Recent Lifecycle Workflows</h3>
+            {workflows.length === 0 ? (
+              <div className="lifecycle-empty">No lifecycle workflows found.</div>
+            ) : (
+              <div className="lifecycle-table-wrap">
+                <table className="lifecycle-table">
+                  <thead>
+                    <tr>
+                      <th>Employee</th>
+                      <th>Type</th>
+                      <th>Status</th>
+                      <th>Progress</th>
+                      <th>Start Date</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workflows.slice(0, 8).map((wf) => (
+                      <tr key={wf.id}>
+                        <td>
+                          <strong>{wf.employee_name}</strong>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            {wf.employee_id_code} · {wf.department_name || 'No Dept'}
+                          </div>
+                        </td>
+                        <td>
+                          <span className="badge-mono outline">{wf.workflow_type_display}</span>
+                        </td>
+                        <td>
+                          <span className={`badge-mono ${wf.status === 'COMPLETED' ? 'solid' : ''}`}>
+                            {STATUS_LABELS[wf.status] || wf.status}
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <div className="progress-bar-wrap">
+                              <div
+                                className="progress-bar-fill"
+                                style={{ width: `${wf.completion_percentage}%` }}
+                              />
+                            </div>
+                            <span>{wf.completion_percentage}%</span>
