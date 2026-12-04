@@ -1030,3 +1030,132 @@ export default function Lifecycle() {
                       type="button"
                       className="btn btn-primary"
                       onClick={() => handleDeactivateAccount(false)}
+                    >
+                      Deactivate Account
+                    </button>
+                  )}
+                </div>
+              )}
+          </div>
+
+          {offboardingSummary && (
+            <div className="lifecycle-card">
+              <h3 style={{ marginBottom: 12 }}>HR Offboarding Settlement Summary</h3>
+              <div className="lifecycle-stats-grid">
+                <div className="lifecycle-stat-card">
+                  <div className="lifecycle-stat-top">Annual Leave Remaining</div>
+                  <div className="lifecycle-stat-value">
+                    {offboardingSummary.annual_leave_remaining}d
+                  </div>
+                </div>
+                <div className="lifecycle-stat-card">
+                  <div className="lifecycle-stat-top">Comp-Off Balance</div>
+                  <div className="lifecycle-stat-value">{offboardingSummary.comp_off_days}d</div>
+                </div>
+                <div className="lifecycle-stat-card">
+                  <div className="lifecycle-stat-top">Pending Leave Requests</div>
+                  <div className="lifecycle-stat-value">
+                    {offboardingSummary.pending_leave_requests}
+                  </div>
+                </div>
+                <div className="lifecycle-stat-card">
+                  <div className="lifecycle-stat-top">Latest Payslip</div>
+                  <div className="lifecycle-stat-value" style={{ fontSize: '1.1rem' }}>
+                    {offboardingSummary.latest_payslip
+                      ? `${offboardingSummary.latest_payslip.currency} ${offboardingSummary.latest_payslip.net_pay}`
+                      : 'None'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="workflow-detail-grid">
+            <div className="lifecycle-card">
+              <h3 style={{ marginBottom: 14 }}>
+                Tasks Checklist ({selectedWorkflow.tasks?.length || 0})
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {selectedWorkflow.tasks?.map(renderTaskCard)}
+              </div>
+            </div>
+
+            <div className="lifecycle-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+                <History size={18} />
+                <h3>Activity History</h3>
+              </div>
+              <div className="audit-timeline">
+                {selectedWorkflow.audit_logs?.length ? (
+                  selectedWorkflow.audit_logs.map((log) => (
+                    <div key={log.id} className="audit-entry">
+                      <div>
+                        <strong>{log.action.replace(/_/g, ' ')}</strong>
+                        {log.actor_username && ` by ${log.actor_username}`}
+                      </div>
+                      {log.details && <div style={{ color: 'var(--text-secondary)' }}>{log.details}</div>}
+                      <div className="audit-entry-time">
+                        {new Date(log.created_at).toLocaleString()}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p>No audit logs recorded yet.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* MY TASKS / SELF-SERVICE TAB */}
+      {!loading && tab === 'my-tasks' && (
+        <div className="lifecycle-card">
+          <div style={{ marginBottom: 16 }}>
+            <h3>My Lifecycle Tasks ({role})</h3>
+            <p style={{ fontSize: '0.88rem' }}>
+              View your assigned onboarding/offboarding tasks, upload required documents, and update progress.
+            </p>
+          </div>
+          {myTasks.length === 0 ? (
+            <div className="lifecycle-empty">You have no assigned lifecycle tasks.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {myTasks.map(renderTaskCard)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TEMPLATES TAB */}
+      {!loading && tab === 'templates' && isHR && (
+        <div className="lifecycle-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <h3>Reusable Workflow Templates</h3>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setEditingTemplate(null);
+                setTemplateForm({
+                  name: '',
+                  workflow_type: 'ONBOARDING',
+                  department: '',
+                  job_role: '',
+                  description: '',
+                  is_active: true,
+                  is_default: false,
+                  tasks: [
+                    {
+                      title: '',
+                      description: '',
+                      default_assignee_role: 'HR',
+                      priority: 'MEDIUM',
+                      due_days_offset: 7,
+                      is_mandatory: true,
+                      requires_approval: false,
+                    },
+                  ],
+                });
+                setShowTemplateModal(true);
+              }}
