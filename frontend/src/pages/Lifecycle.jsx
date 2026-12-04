@@ -1417,3 +1417,132 @@ export default function Lifecycle() {
         </div>
       )}
 
+      {/* ADD TASK MODAL */}
+      {showTaskModal && (
+        <div className="lifecycle-modal-backdrop">
+          <div className="lifecycle-modal">
+            <div className="lifecycle-modal-header">
+              <h3>Add Workflow Task</h3>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowTaskModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleAddTask}>
+              <div className="lifecycle-form-group">
+                <label>Task Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={newTaskForm.title}
+                  onChange={(e) => setNewTaskForm({ ...newTaskForm, title: e.target.value })}
+                />
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Description</label>
+                <textarea
+                  rows={2}
+                  value={newTaskForm.description}
+                  onChange={(e) =>
+                    setNewTaskForm({ ...newTaskForm, description: e.target.value })
+                  }
+                />
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Priority</label>
+                <select
+                  value={newTaskForm.priority}
+                  onChange={(e) => setNewTaskForm({ ...newTaskForm, priority: e.target.value })}
+                >
+                  <option value="LOW">Low</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="HIGH">High</option>
+                  <option value="CRITICAL">Critical</option>
+                </select>
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Due Date</label>
+                <input
+                  type="date"
+                  value={newTaskForm.due_date}
+                  onChange={(e) => setNewTaskForm({ ...newTaskForm, due_date: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 16, marginBottom: 14 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={newTaskForm.is_mandatory}
+                    onChange={(e) =>
+                      setNewTaskForm({ ...newTaskForm, is_mandatory: e.target.checked })
+                    }
+                  />
+                  Mandatory
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={newTaskForm.requires_approval}
+                    onChange={(e) =>
+                      setNewTaskForm({ ...newTaskForm, requires_approval: e.target.checked })
+                    }
+                  />
+                  Requires Approval
+                </label>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowTaskModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  Add Task
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* TEMPLATE MODAL */}
+      {showTemplateModal && (
+        <div className="lifecycle-modal-backdrop">
+          <div className="lifecycle-modal" style={{ maxWidth: 720 }}>
+            <div className="lifecycle-modal-header">
+              <h3>{editingTemplate ? 'Edit Workflow Template' : 'Create Workflow Template'}</h3>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowTemplateModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveTemplate}>
+              <div className="lifecycle-form-group">
+                <label>Template Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={templateForm.name}
+                  onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="lifecycle-form-group">
+                  <label>Workflow Type</label>
+                  <select
+                    value={templateForm.workflow_type}
+                    onChange={(e) =>
+                      setTemplateForm({ ...templateForm, workflow_type: e.target.value })
+                    }
+                  >
+                    <option value="ONBOARDING">Onboarding</option>
+                    <option value="OFFBOARDING">Offboarding</option>
+                  </select>
+                </div>
+                <div className="lifecycle-form-group">
+                  <label>Department (Optional)</label>
+                  <select
+                    value={templateForm.department}
+                    onChange={(e) =>
+                      setTemplateForm({ ...templateForm, department: e.target.value })
+                    }
+                  >
+                    <option value="">All Departments</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
