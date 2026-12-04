@@ -901,3 +901,132 @@ export default function Lifecycle() {
                         </button>
                       </td>
                     </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* WORKFLOW DETAIL VIEW */}
+      {tab === 'detail' && selectedWorkflow && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setSelectedWorkflow(null);
+                navigate('/lifecycle');
+                setTab(isHR || isManager ? 'workflows' : 'my-tasks');
+              }}
+            >
+              <ArrowLeft size={16} />
+              <span>Back</span>
+            </button>
+
+            {isHR && selectedWorkflow.status !== 'COMPLETED' && selectedWorkflow.status !== 'CANCELLED' && (
+              <div className="lifecycle-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowTaskModal(true)}
+                >
+                  <Plus size={16} />
+                  <span>Add Task</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleCancelWorkflow}
+                >
+                  Cancel Workflow
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleCompleteWorkflow}
+                >
+                  <CheckCircle2 size={16} />
+                  <span>Approve & Complete</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="lifecycle-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <h2>{selectedWorkflow.employee_name}</h2>
+                  <span className="badge-mono outline">{selectedWorkflow.workflow_type_display}</span>
+                  <span className={`badge-mono ${selectedWorkflow.status === 'COMPLETED' ? 'solid' : ''}`}>
+                    {STATUS_LABELS[selectedWorkflow.status]}
+                  </span>
+                </div>
+                <p style={{ marginTop: 6, fontSize: '0.9rem' }}>
+                  {selectedWorkflow.employee_id_code} · {selectedWorkflow.employee_position} ·{' '}
+                  {selectedWorkflow.department_name || 'No Department'}
+                  {selectedWorkflow.manager_name ? ` · Manager: ${selectedWorkflow.manager_name}` : ''}
+                </p>
+                {selectedWorkflow.reason && (
+                  <p style={{ marginTop: 4, fontSize: '0.88rem' }}>
+                    <strong>Reason:</strong> {selectedWorkflow.reason}
+                  </p>
+                )}
+              </div>
+
+              <div style={{ minWidth: 220 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6 }}>
+                  <span>Overall Progress</span>
+                  <strong>
+                    {selectedWorkflow.completed_tasks}/{selectedWorkflow.total_tasks} (
+                    {selectedWorkflow.completion_percentage}%)
+                  </strong>
+                </div>
+                <div className="progress-bar-wrap" style={{ height: 10 }}>
+                  <div
+                    className="progress-bar-fill"
+                    style={{ width: `${selectedWorkflow.completion_percentage}%` }}
+                  />
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 6 }}>
+                  Start: {selectedWorkflow.start_date} ·{' '}
+                  {selectedWorkflow.last_working_day
+                    ? `LWD: ${selectedWorkflow.last_working_day}`
+                    : `Target: ${selectedWorkflow.target_completion_date || '—'}`}
+                </div>
+              </div>
+            </div>
+
+            {isAdmin &&
+              selectedWorkflow.workflow_type === 'OFFBOARDING' &&
+              selectedWorkflow.status !== 'CANCELLED' && (
+                <div
+                  style={{
+                    marginTop: 16,
+                    paddingTop: 14,
+                    borderTop: '1px solid var(--border-color)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem' }}>
+                    <ShieldAlert size={18} />
+                    <span>
+                      {selectedWorkflow.account_deactivated
+                        ? `Account deactivated on ${new Date(
+                            selectedWorkflow.account_deactivated_at
+                          ).toLocaleDateString()} by ${selectedWorkflow.account_deactivated_by_username}`
+                        : 'Account is still active. Deactivation is an authorized Admin-only action.'}
+                    </span>
+                  </div>
+                  {!selectedWorkflow.account_deactivated && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => handleDeactivateAccount(false)}
