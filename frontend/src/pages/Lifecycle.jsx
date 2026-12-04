@@ -1159,3 +1159,132 @@ export default function Lifecycle() {
                 });
                 setShowTemplateModal(true);
               }}
+            >
+              <Plus size={16} />
+              <span>New Template</span>
+            </button>
+          </div>
+
+          {templates.length === 0 ? (
+            <div className="lifecycle-empty">
+              No custom templates created yet. Built-in default checklists are used automatically.
+            </div>
+          ) : (
+            <div className="lifecycle-table-wrap">
+              <table className="lifecycle-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Department</th>
+                    <th>Job Role</th>
+                    <th>Tasks</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {templates.map((tpl) => (
+                    <tr key={tpl.id}>
+                      <td>
+                        <strong>{tpl.name}</strong>
+                      </td>
+                      <td>
+                        <span className="badge-mono outline">{tpl.workflow_type_display}</span>
+                      </td>
+                      <td>{tpl.department_name || 'All Departments'}</td>
+                      <td>{tpl.job_role || 'All Roles'}</td>
+                      <td>{tpl.tasks?.length || 0}</td>
+                      <td>
+                        <span className={`badge-mono ${tpl.is_active ? 'solid' : 'muted'}`}>
+                          {tpl.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 10px', fontSize: '0.8rem' }}
+                            onClick={() => {
+                              setEditingTemplate(tpl);
+                              setTemplateForm({
+                                name: tpl.name,
+                                workflow_type: tpl.workflow_type,
+                                department: tpl.department || '',
+                                job_role: tpl.job_role || '',
+                                description: tpl.description || '',
+                                is_active: tpl.is_active,
+                                is_default: tpl.is_default,
+                                tasks: tpl.tasks?.length
+                                  ? tpl.tasks
+                                  : [
+                                      {
+                                        title: '',
+                                        description: '',
+                                        default_assignee_role: 'HR',
+                                        priority: 'MEDIUM',
+                                        due_days_offset: 7,
+                                        is_mandatory: true,
+                                        requires_approval: false,
+                                      },
+                                    ],
+                              });
+                              setShowTemplateModal(true);
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '5px 10px', fontSize: '0.8rem' }}
+                            onClick={() => handleDeleteTemplate(tpl.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* INITIATE ONBOARDING MODAL */}
+      {showOnboardModal && (
+        <div className="lifecycle-modal-backdrop">
+          <div className="lifecycle-modal">
+            <div className="lifecycle-modal-header">
+              <h3>Initiate Employee Onboarding</h3>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowOnboardModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleInitiateOnboarding}>
+              <div className="lifecycle-form-group">
+                <label>Employee *</label>
+                <select
+                  required
+                  value={onboardForm.employee}
+                  onChange={(e) => setOnboardForm({ ...onboardForm, employee: e.target.value })}
+                >
+                  <option value="">Select employee...</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.employee_id} - {emp.first_name} {emp.last_name} ({emp.position})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Template (Optional — auto-selects by department/role)</label>
+                <select
+                  value={onboardForm.template}
+                  onChange={(e) => setOnboardForm({ ...onboardForm, template: e.target.value })}
+                >
+                  <option value="">Auto-select / Built-in default</option>
+                  {templates
