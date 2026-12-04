@@ -1288,3 +1288,132 @@ export default function Lifecycle() {
                 >
                   <option value="">Auto-select / Built-in default</option>
                   {templates
+                    .filter((t) => t.workflow_type === 'ONBOARDING' && t.is_active)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Start Date</label>
+                <input
+                  type="date"
+                  value={onboardForm.start_date}
+                  onChange={(e) => setOnboardForm({ ...onboardForm, start_date: e.target.value })}
+                />
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Reason</label>
+                <input
+                  type="text"
+                  value={onboardForm.reason}
+                  onChange={(e) => setOnboardForm({ ...onboardForm, reason: e.target.value })}
+                />
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Notes</label>
+                <textarea
+                  rows={3}
+                  value={onboardForm.notes}
+                  onChange={(e) => setOnboardForm({ ...onboardForm, notes: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowOnboardModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? 'Starting...' : 'Initiate Onboarding'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* INITIATE OFFBOARDING MODAL */}
+      {showOffboardModal && (
+        <div className="lifecycle-modal-backdrop">
+          <div className="lifecycle-modal">
+            <div className="lifecycle-modal-header">
+              <h3>Initiate Employee Offboarding</h3>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowOffboardModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleInitiateOffboarding}>
+              <div className="lifecycle-form-group">
+                <label>Employee *</label>
+                <select
+                  required
+                  value={offboardForm.employee}
+                  onChange={(e) => setOffboardForm({ ...offboardForm, employee: e.target.value })}
+                >
+                  <option value="">Select employee...</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.employee_id} - {emp.first_name} {emp.last_name} ({emp.position})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Departure Reason *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Voluntary resignation, Retirement, End of contract"
+                  value={offboardForm.reason}
+                  onChange={(e) => setOffboardForm({ ...offboardForm, reason: e.target.value })}
+                />
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Last Working Day *</label>
+                <input
+                  type="date"
+                  required
+                  value={offboardForm.last_working_day}
+                  onChange={(e) =>
+                    setOffboardForm({ ...offboardForm, last_working_day: e.target.value })
+                  }
+                />
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Template (Optional)</label>
+                <select
+                  value={offboardForm.template}
+                  onChange={(e) => setOffboardForm({ ...offboardForm, template: e.target.value })}
+                >
+                  <option value="">Auto-select / Built-in default</option>
+                  {templates
+                    .filter((t) => t.workflow_type === 'OFFBOARDING' && t.is_active)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Notes</label>
+                <textarea
+                  rows={3}
+                  value={offboardForm.notes}
+                  onChange={(e) => setOffboardForm({ ...offboardForm, notes: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowOffboardModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? 'Starting...' : 'Initiate Offboarding'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
