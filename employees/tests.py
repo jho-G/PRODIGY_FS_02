@@ -44,6 +44,7 @@ from .models import (
     EmploymentEvent,
     Holiday,
     LeaveRequest,
+    LifecycleWorkflow,
     Notification,
     OfficeLocation,
     OvertimeRecord,
@@ -52,6 +53,8 @@ from .models import (
     Shift,
     ShiftAssignment,
     UserProfile,
+    WorkflowAuditLog,
+    WorkflowTask,
 )
 
 # ---------------------------------------------------------------------------
@@ -2779,3 +2782,49 @@ class OvertimeWorkflowTests(APITestCase):
         slip = Payslip.objects.get(employee=self.emp, period_year=2026, period_month=3)
         self.assertGreater(slip.overtime_pay, 0)
         self.assertGreater(slip.gross_pay, slip.basic_salary)
+
+
+# ---------------------------------------------------------------------------
+# Employee Onboarding & Offboarding Lifecycle Tests
+# ---------------------------------------------------------------------------
+
+
+class LifecycleWorkflowTests(APITestCase):
+    def setUp(self):
+        self.dept_eng = Department.objects.create(name="Engineering")
+        self.dept_sales = Department.objects.create(name="Sales")
+
+        self.admin_emp = _make_employee(
+            "EMP-LC-ADM", department=self.dept_eng, position="CTO"
+        )
+        self.admin = _user_with_role("lc_admin", "ADMIN", employee=self.admin_emp)
+
+        self.hr_emp = _make_employee(
+            "EMP-LC-HR", department=self.dept_eng, position="HR Lead"
+        )
+        self.hr_user = _user_with_role("lc_hr", "HR", employee=self.hr_emp)
+
+        self.mgr_emp = _make_employee(
+            "EMP-LC-MGR", department=self.dept_eng, position="Eng Manager"
+        )
+        self.mgr_user = _user_with_role("lc_mgr", "MANAGER", employee=self.mgr_emp)
+
+        self.emp1 = _make_employee(
+            "EMP-LC-1",
+            department=self.dept_eng,
+            manager=self.mgr_emp,
+            position="Software Engineer",
+        )
+        self.emp1_user = _user_with_role("lc_emp1", "EMPLOYEE", employee=self.emp1)
+
+        self.emp2 = _make_employee(
+            "EMP-LC-2",
+            department=self.dept_sales,
+            position="Account Executive",
+        )
+        self.emp2_user = _user_with_role("lc_emp2", "EMPLOYEE", employee=self.emp2)
+
+        self.temp_media = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_media, ignore_errors=True)
