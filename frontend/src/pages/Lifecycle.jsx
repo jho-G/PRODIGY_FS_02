@@ -1546,3 +1546,133 @@ export default function Lifecycle() {
                     <option value="">All Departments</option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="lifecycle-form-group">
+                <label>Job Role Filter (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Software Engineer"
+                  value={templateForm.job_role}
+                  onChange={(e) => setTemplateForm({ ...templateForm, job_role: e.target.value })}
+                />
+              </div>
+
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <strong>Template Tasks</strong>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '4px 10px', fontSize: '0.8rem' }}
+                    onClick={() =>
+                      setTemplateForm({
+                        ...templateForm,
+                        tasks: [
+                          ...templateForm.tasks,
+                          {
+                            title: '',
+                            description: '',
+                            default_assignee_role: 'HR',
+                            priority: 'MEDIUM',
+                            due_days_offset: 7,
+                            is_mandatory: true,
+                            requires_approval: false,
+                          },
+                        ],
+                      })
+                    }
+                  >
+                    + Add Task
+                  </button>
+                </div>
+                {templateForm.tasks.map((t, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 8,
+                      padding: 10,
+                      marginBottom: 8,
+                      display: 'grid',
+                      gridTemplateColumns: '2fr 1fr 1fr auto',
+                      gap: 8,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      type="text"
+                      placeholder="Task title"
+                      value={t.title}
+                      onChange={(e) => {
+                        const updated = [...templateForm.tasks];
+                        updated[idx] = { ...t, title: e.target.value };
+                        setTemplateForm({ ...templateForm, tasks: updated });
+                      }}
+                    />
+                    <select
+                      value={t.default_assignee_role}
+                      onChange={(e) => {
+                        const updated = [...templateForm.tasks];
+                        updated[idx] = { ...t, default_assignee_role: e.target.value };
+                        setTemplateForm({ ...templateForm, tasks: updated });
+                      }}
+                    >
+                      <option value="HR">HR</option>
+                      <option value="ADMIN">Admin</option>
+                      <option value="MANAGER">Manager</option>
+                      <option value="EMPLOYEE">Employee</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      value={t.due_days_offset}
+                      onChange={(e) => {
+                        const updated = [...templateForm.tasks];
+                        updated[idx] = {
+                          ...t,
+                          due_days_offset: parseInt(e.target.value, 10) || 0,
+                        };
+                        setTemplateForm({ ...templateForm, tasks: updated });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: '6px 8px' }}
+                      onClick={() => {
+                        const updated = templateForm.tasks.filter((_, i) => i !== idx);
+                        setTemplateForm({ ...templateForm, tasks: updated });
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowTemplateModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                  {submitting ? 'Saving...' : 'Save Template'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`lifecycle-toast ${toast.type === 'error' ? 'error' : ''}`}>
+          <span>{toast.message}</span>
+        </div>
+      )}
+    </div>
+  );
+}
