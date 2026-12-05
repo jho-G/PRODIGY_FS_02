@@ -2828,3 +2828,47 @@ class LifecycleWorkflowTests(APITestCase):
 
     def tearDown(self):
         shutil.rmtree(self.temp_media, ignore_errors=True)
+
+    def test_auto_onboarding_initiated_on_employee_create(self):
+        self.client.force_authenticate(user=self.hr_user)
+        payload = {
+            "employee_id": "EMP-LC-NEW",
+            "first_name": "Abebe",
+            "last_name": "Tadesse",
+            "email": "abebe.tadesse@example.com",
+            "date_of_birth": "1996-03-15",
+            "gender": "M",
+            "address": "Addis Ababa",
+            "department": self.dept_eng.id,
+            "position": "Backend Engineer",
+            "salary": "75000",
+        }
+        res = self.client.post("/api/employees/", payload)
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        wf = LifecycleWorkflow.objects.get(
+            employee_id=res.data["id"], workflow_type="ONBOARDING"
+        )
+        self.assertEqual(wf.status, "IN_PROGRESS")
+        self.assertGreaterEqual(wf.tasks.count(), 10)
+        self.assertTrue(
+            EmploymentEvent.objects.filter(
+                employee_id=res.data["id"], event_type="ONBOARDING_STARTED"
+            ).exists()
+        )
+        self.assertTrue(
+            WorkflowAuditLog.objects.filter(
+                workflow=wf, action="WORKFLOW_INITIATED"
+            ).exists()
+        )
+
+    def test_manual_onboarding_and_duplicate_prevention(self):
+        self.client.force_authenticate(user=self.hr_user)
+        res = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id, "reason": "Manual onboarding"},
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+
+        # Duplicate active onboarding must be rejected
+        dup = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
