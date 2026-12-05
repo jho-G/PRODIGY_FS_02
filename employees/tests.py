@@ -2872,3 +2872,47 @@ class LifecycleWorkflowTests(APITestCase):
         # Duplicate active onboarding must be rejected
         dup = self.client.post(
             "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        )
+        self.assertEqual(dup.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_template_selection_by_department_and_role(self):
+        self.client.force_authenticate(user=self.hr_user)
+        tpl_res = self.client.post(
+            "/api/lifecycle-templates/",
+            {
+                "name": "Engineering SWE Onboarding",
+                "workflow_type": "ONBOARDING",
+                "department": self.dept_eng.id,
+                "job_role": "Software Engineer",
+                "is_active": True,
+                "tasks": [
+                    {
+                        "title": "Setup Dev Workstation",
+                        "default_assignee_role": "ADMIN",
+                        "priority": "HIGH",
+                        "due_days_offset": 1,
+                        "is_mandatory": True,
+                    },
+                    {
+                        "title": "Read Engineering Handbook",
+                        "default_assignee_role": "EMPLOYEE",
+                        "priority": "MEDIUM",
+                        "due_days_offset": 3,
+                        "is_mandatory": False,
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(tpl_res.status_code, status.HTTP_201_CREATED)
+
+        wf_res = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        )
+        self.assertEqual(wf_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(wf_res.data["template_name"], "Engineering SWE Onboarding")
+        self.assertEqual(wf_res.data["total_tasks"], 2)
+
+    def test_mandatory_task_validation_and_workflow_completion(self):
