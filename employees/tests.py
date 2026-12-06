@@ -2916,3 +2916,46 @@ class LifecycleWorkflowTests(APITestCase):
         self.assertEqual(wf_res.data["total_tasks"], 2)
 
     def test_mandatory_task_validation_and_workflow_completion(self):
+        self.client.force_authenticate(user=self.hr_user)
+        wf_res = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        )
+        wf_id = wf_res.data["id"]
+
+        # Completing while mandatory tasks remain pending must fail
+        fail_res = self.client.post(f"/api/lifecycle-workflows/{wf_id}/complete/")
+        self.assertEqual(fail_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Complete all mandatory tasks and approve any that require approval
+        wf = LifecycleWorkflow.objects.get(pk=wf_id)
+        for task in wf.tasks.filter(is_mandatory=True):
+            res = self.client.post(
+                f"/api/lifecycle-tasks/{task.id}/complete/",
+                {"completion_notes": "Done"},
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            if task.requires_approval:
+                app_res = self.client.post(f"/api/lifecycle-tasks/{task.id}/approve/")
+                self.assertEqual(app_res.status_code, status.HTTP_200_OK)
+
+        ok_res = self.client.post(f"/api/lifecycle-workflows/{wf_id}/complete/")
+        self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(ok_res.data["status"], "COMPLETED")
+        self.assertTrue(
+            EmploymentEvent.objects.filter(
+                employee=self.emp1, event_type="ONBOARDING_COMPLETED"
+            ).exists()
+        )
+
+    def test_offboarding_preserves_records_and_admin_deactivation(self):
+        # Seed historical attendance/leave/payslip
+        LeaveRequest.objects.create(
+            employee=self.emp1,
+            leave_type="VL",
+            start_date=date.today(),
+            end_date=date.today(),
+            status="PENDING",
+        )
+        Payslip.objects.create(
+            employee=self.emp1,
