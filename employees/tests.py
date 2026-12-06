@@ -2959,3 +2959,47 @@ class LifecycleWorkflowTests(APITestCase):
         )
         Payslip.objects.create(
             employee=self.emp1,
+            period_year=2026,
+            period_month=11,
+            basic_salary=5000,
+        )
+
+        self.client.force_authenticate(user=self.hr_user)
+        future_lwd = date.today() + timedelta(days=7)
+        res = self.client.post(
+            "/api/lifecycle-workflows/initiate-offboarding/",
+            {
+                "employee": self.emp1.id,
+                "reason": "Voluntary resignation",
+                "last_working_day": future_lwd.isoformat(),
+            },
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        wf_id = res.data["id"]
+
+        # Employee and user remain active on initiation
+        self.emp1.refresh_from_db()
+        self.emp1_user.refresh_from_db()
+        self.assertTrue(self.emp1.is_active)
+        self.assertTrue(self.emp1_user.is_active)
+
+        # HR can read offboarding summary (leave + payroll)
+        sum_res = self.client.get(
+            f"/api/lifecycle-workflows/{wf_id}/offboarding-summary/"
+        )
+        self.assertEqual(sum_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(sum_res.data["pending_leave_requests"], 1)
+        self.assertIsNotNone(sum_res.data["latest_payslip"])
+
+        # HR cannot deactivate account (Admin only)
+        hr_deact = self.client.post(
+            f"/api/lifecycle-workflows/{wf_id}/deactivate-account/"
+        )
+        self.assertEqual(hr_deact.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Admin cannot deactivate before last_working_day without force
+        self.client.force_authenticate(user=self.admin)
+        early_deact = self.client.post(
+            f"/api/lifecycle-workflows/{wf_id}/deactivate-account/"
+        )
+        self.assertEqual(early_deact.status_code, status.HTTP_400_BAD_REQUEST)
