@@ -3003,3 +3003,47 @@ class LifecycleWorkflowTests(APITestCase):
             f"/api/lifecycle-workflows/{wf_id}/deactivate-account/"
         )
         self.assertEqual(early_deact.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Admin force deactivation succeeds and preserves historical records
+        ok_deact = self.client.post(
+            f"/api/lifecycle-workflows/{wf_id}/deactivate-account/",
+            {"force": True},
+        )
+        self.assertEqual(ok_deact.status_code, status.HTTP_200_OK)
+        self.emp1.refresh_from_db()
+        self.emp1_user.refresh_from_db()
+        self.assertFalse(self.emp1.is_active)
+        self.assertFalse(self.emp1_user.is_active)
+        self.assertTrue(Payslip.objects.filter(employee=self.emp1).exists())
+        self.assertTrue(LeaveRequest.objects.filter(employee=self.emp1).exists())
+        self.assertTrue(
+            EmploymentEvent.objects.filter(
+                employee=self.emp1, event_type="ACCOUNT_DEACTIVATED"
+            ).exists()
+        )
+
+    def test_rbac_manager_and_employee_scoping(self):
+        self.client.force_authenticate(user=self.hr_user)
+        wf1 = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        ).data
+        wf2 = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp2.id},
+        ).data
+
+        # Manager sees direct report (emp1) but NOT emp2
+        self.client.force_authenticate(user=self.mgr_user)
+        mgr_list = self.client.get("/api/lifecycle-workflows/").data
+        mgr_ids = {w["id"] for w in mgr_list["results"]}
+        self.assertIn(wf1["id"], mgr_ids)
+        self.assertNotIn(wf2["id"], mgr_ids)
+        self.assertEqual(
+            self.client.get(f"/api/lifecycle-workflows/{wf2['id']}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Employee sees only own workflow and cannot initiate or cancel
+        self.client.force_authenticate(user=self.emp1_user)
+        emp_list = self.client.get("/api/lifecycle-workflows/").data
