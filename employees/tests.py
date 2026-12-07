@@ -3134,3 +3134,47 @@ class LifecycleWorkflowTests(APITestCase):
         ).data
 
         # Scan deadlines twice; notifications should be deduplicated
+        res1 = self.client.post("/api/lifecycle-workflows/check-deadlines/")
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+        self.assertGreater(res1.data["overdue"], 0)
+        count_after_first = Notification.objects.filter(
+            verb__startswith="Overdue lifecycle task:"
+        ).count()
+        self.assertGreater(count_after_first, 0)
+
+        self.client.post("/api/lifecycle-workflows/check-deadlines/")
+        count_after_second = Notification.objects.filter(
+            verb__startswith="Overdue lifecycle task:"
+        ).count()
+        self.assertEqual(count_after_first, count_after_second)
+
+        # Stats endpoint reflects overdue tasks
+        stats_res = self.client.get("/api/lifecycle-workflows/stats/")
+        self.assertEqual(stats_res.status_code, status.HTTP_200_OK)
+        self.assertGreater(stats_res.data["overdue_tasks"], 0)
+
+        # Task assignment audit log
+        task = WorkflowTask.objects.filter(workflow_id=wf["id"]).first()
+        assign_res = self.client.post(
+            f"/api/lifecycle-tasks/{task.id}/assign/",
+            {"assigned_to": self.mgr_user.id},
+        )
+        self.assertEqual(assign_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            WorkflowAuditLog.objects.filter(
+                workflow_id=wf["id"], task=task, action="TASK_ASSIGNED"
+            ).exists()
+        )
+
+    def test_transaction_rollback_on_failure(self):
+        from employees.services.lifecycle import initiate_onboarding
+
+        with patch(
+            "employees.services.lifecycle._create_tasks_for_workflow",
+            side_effect=RuntimeError("Simulated DB failure"),
+        ), self.assertRaises(RuntimeError):
+            initiate_onboarding(employee=self.emp1, initiated_by=self.hr_user)
+
+        self.assertFalse(
+            LifecycleWorkflow.objects.filter(employee=self.emp1).exists()
+        )
