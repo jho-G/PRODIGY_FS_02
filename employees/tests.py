@@ -3047,3 +3047,46 @@ class LifecycleWorkflowTests(APITestCase):
         # Employee sees only own workflow and cannot initiate or cancel
         self.client.force_authenticate(user=self.emp1_user)
         emp_list = self.client.get("/api/lifecycle-workflows/").data
+        emp_ids = {w["id"] for w in emp_list["results"]}
+        self.assertEqual(emp_ids, {wf1["id"]})
+        self.assertEqual(
+            self.client.post(
+                "/api/lifecycle-workflows/initiate-onboarding/",
+                {"employee": self.emp2.id},
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/lifecycle-workflows/{wf1['id']}/cancel/"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Employee cannot update a task assigned to HR
+        hr_task = WorkflowTask.objects.filter(
+            workflow_id=wf1["id"], assigned_to=self.hr_user
+        ).first()
+        self.assertIsNotNone(hr_task)
+        self.assertEqual(
+            self.client.post(
+                f"/api/lifecycle-tasks/{hr_task.id}/update-status/",
+                {"status": "COMPLETED"},
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_attachment_upload_security_and_download(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        with override_settings(MEDIA_ROOT=self.temp_media):
+            self.client.force_authenticate(user=self.hr_user)
+            wf = self.client.post(
+                "/api/lifecycle-workflows/initiate-onboarding/",
+                {"employee": self.emp1.id},
+            ).data
+            emp_task = WorkflowTask.objects.filter(
+                workflow_id=wf["id"], assigned_to=self.emp1_user
+            ).first()
+
+            # Disallowed file extension (.exe)
