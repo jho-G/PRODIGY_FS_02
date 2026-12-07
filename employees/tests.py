@@ -3090,3 +3090,47 @@ class LifecycleWorkflowTests(APITestCase):
             ).first()
 
             # Disallowed file extension (.exe)
+            self.client.force_authenticate(user=self.emp1_user)
+            bad_file = SimpleUploadedFile("malware.exe", b"MZ...")
+            bad_res = self.client.post(
+                f"/api/lifecycle-tasks/{emp_task.id}/attachments/",
+                {"file": bad_file},
+                format="multipart",
+            )
+            self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+            # Valid PDF upload
+            good_file = SimpleUploadedFile(
+                "passport.pdf", b"%PDF-1.4 content", content_type="application/pdf"
+            )
+            good_res = self.client.post(
+                f"/api/lifecycle-tasks/{emp_task.id}/attachments/",
+                {"file": good_file, "description": "Passport scan"},
+                format="multipart",
+            )
+            self.assertEqual(good_res.status_code, status.HTTP_201_CREATED)
+            att_id = good_res.data["id"]
+
+            # Owner can download with nosniff header
+            dl_res = self.client.get(f"/api/lifecycle-attachments/{att_id}/download/")
+            self.assertEqual(dl_res.status_code, status.HTTP_200_OK)
+            self.assertEqual(dl_res["X-Content-Type-Options"], "nosniff")
+
+            # Another employee cannot download
+            self.client.force_authenticate(user=self.emp2_user)
+            other_dl = self.client.get(
+                f"/api/lifecycle-attachments/{att_id}/download/"
+            )
+            self.assertEqual(other_dl.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_overdue_detection_and_deduplicated_notifications(self):
+        self.client.force_authenticate(user=self.hr_user)
+        wf = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {
+                "employee": self.emp1.id,
+                "start_date": (date.today() - timedelta(days=10)).isoformat(),
+            },
+        ).data
+
+        # Scan deadlines twice; notifications should be deduplicated
