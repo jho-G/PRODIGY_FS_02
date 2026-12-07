@@ -617,6 +617,12 @@ Statuses: `PRESENT`, `LATE` (auto-flagged after 09:00 check-in), `ABSENT`, `LEAV
 
 ---
 
+### 12. Employee Lifecycle (Onboarding & Offboarding) Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/lifecycle-workflows/` | List RBAC-scoped onboarding/offboarding workflows (supports `search`, `workflow_type`, `status`, `department`, `employee`). |
+
 ## 🌱 Mock Data
 
 Populate the database with a realistic mock workforce for development and demos:
