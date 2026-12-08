@@ -622,6 +622,12 @@ Statuses: `PRESENT`, `LATE` (auto-flagged after 09:00 check-in), `ABSENT`, `LEAV
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/lifecycle-workflows/` | List RBAC-scoped onboarding/offboarding workflows (supports `search`, `workflow_type`, `status`, `department`, `employee`). |
+| `POST` | `/api/lifecycle-workflows/initiate-onboarding/` | Initiate an onboarding workflow (HR/Admin). Also auto-initiated on `HIRED` `EmploymentEvent`. |
+| `POST` | `/api/lifecycle-workflows/initiate-offboarding/` | Initiate an offboarding workflow with `reason` & `last_working_day` (HR/Admin). |
+| `GET` | `/api/lifecycle-workflows/{id}/` | Retrieve workflow details, tasks, and immutable audit logs. |
+| `POST` | `/api/lifecycle-workflows/{id}/complete/` | Approve and complete workflow (blocks if mandatory tasks are incomplete/unapproved). |
+| `POST` | `/api/lifecycle-workflows/{id}/cancel/` | Cancel an active workflow with audit trail (HR/Admin). |
+| `POST` | `/api/lifecycle-workflows/{id}/deactivate-account/` | Authorized Admin-only account deactivation preserving historical records. |
 
 ## 🌱 Mock Data
 
