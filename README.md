@@ -628,6 +628,12 @@ Statuses: `PRESENT`, `LATE` (auto-flagged after 09:00 check-in), `ABSENT`, `LEAV
 | `POST` | `/api/lifecycle-workflows/{id}/complete/` | Approve and complete workflow (blocks if mandatory tasks are incomplete/unapproved). |
 | `POST` | `/api/lifecycle-workflows/{id}/cancel/` | Cancel an active workflow with audit trail (HR/Admin). |
 | `POST` | `/api/lifecycle-workflows/{id}/deactivate-account/` | Authorized Admin-only account deactivation preserving historical records. |
+| `GET` | `/api/lifecycle-workflows/{id}/offboarding-summary/` | HR/Admin read-only summary of remaining leave, attendance flags, and latest payslip. |
+| `GET` | `/api/lifecycle-workflows/{id}/audit-logs/` | Immutable workflow and task audit history. |
+| `GET` | `/api/lifecycle-workflows/stats/` | Dashboard metrics (active onboarding/offboarding, overdue tasks, pending approvals). |
+| `POST` | `/api/lifecycle-workflows/check-deadlines/` | Scan active tasks for approaching/overdue deadlines and send deduplicated alerts (HR/Admin). |
+| `GET` / `POST` | `/api/lifecycle-tasks/` | List RBAC-scoped tasks (`my_tasks=true`, `overdue=true`) or add tasks (HR/Admin). |
+| `POST` | `/api/lifecycle-tasks/{id}/update-status/` | Update task status (`PENDING`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`) and comments. |
 
 ## 🌱 Mock Data
 
