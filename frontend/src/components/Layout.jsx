@@ -15,6 +15,7 @@ import {
   Bell,
   Calendar,
   Clock,
+  GitPullRequest,
 } from 'lucide-react';
 import CalendarModal from './CalendarModal';
 import './Layout.css';
@@ -207,6 +208,17 @@ export default function Layout() {
                 >
                   <Star size={18} />
                   <span>Performance</span>
+                </NavLink>
+              </li>
+              <li>
+                <NavLink
+                  to="/lifecycle"
+                  className={({ isActive }) =>
+                    `nav-link-item ${isActive ? 'active' : ''}`
+                  }
+                >
+                  <GitPullRequest size={18} />
+                  <span>Employee Lifecycle</span>
                 </NavLink>
               </li>
             </ul>
