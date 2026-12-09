@@ -1,5 +1,6 @@
 import os
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Avg, Count, DecimalField, Max, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse
@@ -22,6 +23,7 @@ from .models import (
     EmploymentEvent,
     Holiday,
     LeaveRequest,
+    LifecycleWorkflow,
     Notification,
     OfficeLocation,
     OvertimeRecord,
@@ -29,6 +31,9 @@ from .models import (
     PerformanceReview,
     Shift,
     ShiftAssignment,
+    WorkflowAttachment,
+    WorkflowTask,
+    WorkflowTemplate,
 )
 from .notifications import (
     notify_document_uploaded,
@@ -45,6 +50,8 @@ from .permissions import (
     IsHROrAdmin,
     IsManagerOrAbove,
     get_role,
+    is_admin,
+    is_direct_manager,
     is_hr_or_above,
     is_manager_or_above,
 )
@@ -55,7 +62,11 @@ from .serializers import (
     EmployeeSerializer,
     EmploymentEventSerializer,
     HolidaySerializer,
+    InitiateOffboardingSerializer,
+    InitiateOnboardingSerializer,
     LeaveRequestSerializer,
+    LifecycleWorkflowDetailSerializer,
+    LifecycleWorkflowSerializer,
     LoginSerializer,
     NotificationSerializer,
     OfficeLocationSerializer,
@@ -65,6 +76,35 @@ from .serializers import (
     ShiftAssignmentSerializer,
     ShiftSerializer,
     UserSerializer,
+    WorkflowAttachmentSerializer,
+    WorkflowAuditLogSerializer,
+    WorkflowTaskSerializer,
+    WorkflowTemplateSerializer,
+)
+from .services.lifecycle import (
+    approve_task as lifecycle_approve_task,
+)
+from .services.lifecycle import (
+    assign_task as lifecycle_assign_task,
+)
+from .services.lifecycle import (
+    cancel_workflow as lifecycle_cancel_workflow,
+)
+from .services.lifecycle import (
+    check_task_deadlines,
+    get_offboarding_hr_summary,
+    initiate_offboarding,
+    initiate_onboarding,
+    record_audit,
+)
+from .services.lifecycle import (
+    complete_workflow as lifecycle_complete_workflow,
+)
+from .services.lifecycle import (
+    deactivate_employee_account as lifecycle_deactivate_account,
+)
+from .services.lifecycle import (
+    update_task_status as lifecycle_update_task_status,
 )
 
 
@@ -2360,3 +2400,579 @@ class OvertimeRecordViewSet(viewsets.ModelViewSet):
         rec.approved_at = timezone.now()
         rec.save()
         return Response(OvertimeRecordSerializer(rec).data, status=status.HTTP_200_OK)
+
+
+# ---------------------------------------------------------------------------
+# Employee Lifecycle (Onboarding & Offboarding) ViewSets
+# ---------------------------------------------------------------------------
+
+
+def _accessible_workflows_queryset(user):
+    """
+    Scope LifecycleWorkflow queryset according to RBAC:
+    - ADMIN / HR: all workflows
+    - MANAGER: direct reports' workflows + workflows with tasks assigned to them
+    - EMPLOYEE: own workflow + workflows with tasks assigned to them
+    """
+    qs = LifecycleWorkflow.objects.select_related(
+        "employee",
+        "employee__department",
+        "employee__manager",
+        "template",
+        "initiated_by",
+        "approved_by",
+        "cancelled_by",
+        "account_deactivated_by",
+    ).prefetch_related("tasks", "tasks__attachments", "tasks__assigned_to")
+
+    if is_hr_or_above(user):
+        return qs
+
+    profile = getattr(user, "profile", None)
+    own_emp = profile.employee if profile else None
+    role = get_role(user)
+
+    if role == ROLE_MANAGER and own_emp:
+        return qs.filter(
+            Q(employee__manager=own_emp)
+            | Q(employee=own_emp)
+            | Q(tasks__assigned_to=user)
+        ).distinct()
+
+    if own_emp:
+        return qs.filter(Q(employee=own_emp) | Q(tasks__assigned_to=user)).distinct()
+
+    return qs.filter(tasks__assigned_to=user).distinct()
+
+
+def _can_modify_task(user, task):
+    """True if user is HR/Admin, the task assignee, or direct manager of the employee."""
+    if is_hr_or_above(user):
+        return True
+    if task.assigned_to_id == user.id:
+        return True
+    return bool(
+        get_role(user) == ROLE_MANAGER
+        and is_direct_manager(user, task.workflow.employee)
+    )
+
+
+class WorkflowTemplateViewSet(viewsets.ModelViewSet):
+    """
+    Reusable onboarding/offboarding workflow templates.
+    Reads: any authenticated user. Writes: HR / Admin only.
+    """
+
+    serializer_class = WorkflowTemplateSerializer
+    permission_classes = [IsAuthenticatedReadOnlyOrHROrAdmin]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["name", "workflow_type", "created_at"]
+    ordering = ["workflow_type", "name"]
+
+    def get_queryset(self):
+        qs = WorkflowTemplate.objects.select_related(
+            "department", "created_by"
+        ).prefetch_related("tasks")
+        wf_type = self.request.query_params.get("workflow_type")
+        if wf_type:
+            qs = qs.filter(workflow_type=wf_type.upper())
+        dept = self.request.query_params.get("department")
+        if dept:
+            qs = qs.filter(department_id=dept)
+        is_active = self.request.query_params.get("is_active")
+        if is_active in ("true", "false"):
+            qs = qs.filter(is_active=(is_active == "true"))
+        search = self.request.query_params.get("search")
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search)
+                | Q(job_role__icontains=search)
+                | Q(description__icontains=search)
+            )
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
+    """
+    Manage employee onboarding and offboarding workflows.
+    RBAC-scoped per role; critical transitions use transactional services.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["created_at", "start_date", "target_completion_date", "status"]
+    ordering = ["-created_at"]
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return LifecycleWorkflowDetailSerializer
+        return LifecycleWorkflowSerializer
+
+    def get_queryset(self):
+        qs = _accessible_workflows_queryset(self.request.user)
+        params = self.request.query_params
+
+        wf_type = params.get("workflow_type")
+        if wf_type:
+            qs = qs.filter(workflow_type=wf_type.upper())
+
+        wf_status = params.get("status")
+        if wf_status:
+            qs = qs.filter(status=wf_status.upper())
+
+        dept = params.get("department")
+        if dept:
+            qs = qs.filter(employee__department_id=dept)
+
+        employee = params.get("employee")
+        if employee:
+            qs = qs.filter(employee_id=employee)
+
+        search = params.get("search")
+        if search:
+            qs = qs.filter(
+                Q(employee__first_name__icontains=search)
+                | Q(employee__last_name__icontains=search)
+                | Q(employee__employee_id__icontains=search)
+                | Q(employee__position__icontains=search)
+                | Q(reason__icontains=search)
+            )
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        return Response(
+            {
+                "detail": "Use /api/lifecycle-workflows/initiate-onboarding/ or "
+                "/api/lifecycle-workflows/initiate-offboarding/."
+            },
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can update workflows.")
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can update workflows.")
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        return Response(
+            {"detail": "Workflows cannot be deleted; use the cancel action instead."},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="initiate-onboarding")
+    def initiate_onboarding_action(self, request):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can initiate onboarding.")
+        serializer = InitiateOnboardingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            workflow = initiate_onboarding(
+                employee=data["employee"],
+                initiated_by=request.user,
+                template=data.get("template"),
+                start_date=data.get("start_date"),
+                target_completion_date=data.get("target_completion_date"),
+                reason=data.get("reason", ""),
+                notes=data.get("notes", ""),
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="initiate-offboarding")
+    def initiate_offboarding_action(self, request):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can initiate offboarding.")
+        serializer = InitiateOffboardingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            workflow = initiate_offboarding(
+                employee=data["employee"],
+                initiated_by=request.user,
+                reason=data["reason"],
+                last_working_day=data["last_working_day"],
+                template=data.get("template"),
+                start_date=data.get("start_date"),
+                target_completion_date=data.get("target_completion_date"),
+                notes=data.get("notes", ""),
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied(
+                "Only HR or Admin can approve and complete workflows."
+            )
+        workflow = self.get_object()
+        notes = request.data.get("notes", "")
+        try:
+            workflow = lifecycle_complete_workflow(workflow, request.user, notes=notes)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel(self, request, pk=None):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can cancel workflows.")
+        workflow = self.get_object()
+        reason = request.data.get("reason", "")
+        try:
+            workflow = lifecycle_cancel_workflow(workflow, request.user, reason=reason)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["post"], url_path="deactivate-account")
+    def deactivate_account(self, request, pk=None):
+        if not is_admin(request.user):
+            raise PermissionDenied(
+                "Only Administrators can deactivate employee accounts."
+            )
+        workflow = self.get_object()
+        force = bool(request.data.get("force", False))
+        try:
+            workflow = lifecycle_deactivate_account(workflow, request.user, force=force)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(
+            LifecycleWorkflowDetailSerializer(workflow).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["get"], url_path="offboarding-summary")
+    def offboarding_summary(self, request, pk=None):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied(
+                "Only HR or Admin can access offboarding payroll and leave summaries."
+            )
+        workflow = self.get_object()
+        return Response(
+            get_offboarding_hr_summary(workflow.employee), status=status.HTTP_200_OK
+        )
+
+    @action(detail=True, methods=["get"], url_path="audit-logs")
+    def audit_logs(self, request, pk=None):
+        workflow = self.get_object()
+        logs = workflow.audit_logs.select_related(
+            "actor", "task", "previous_assignee", "new_assignee"
+        ).all()
+        return Response(
+            WorkflowAuditLogSerializer(logs, many=True).data, status=status.HTTP_200_OK
+        )
+
+    @action(detail=False, methods=["get"], url_path="stats")
+    def stats(self, request):
+        qs = _accessible_workflows_queryset(request.user)
+        active_onboarding = qs.filter(
+            workflow_type="ONBOARDING",
+            status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+        ).count()
+        active_offboarding = qs.filter(
+            workflow_type="OFFBOARDING",
+            status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+        ).count()
+        completed_workflows = qs.filter(status="COMPLETED").count()
+        cancelled_workflows = qs.filter(status="CANCELLED").count()
+        pending_approvals = qs.filter(status="PENDING_APPROVAL").count()
+
+        today = timezone.localdate()
+        overdue_tasks = (
+            WorkflowTask.objects.filter(
+                workflow__in=qs,
+                workflow__status__in=LifecycleWorkflow.ACTIVE_STATUSES,
+                due_date__isnull=False,
+                due_date__lt=today,
+            )
+            .exclude(status="COMPLETED")
+            .count()
+        )
+
+        workflows_list = list(qs.prefetch_related("tasks"))
+        avg_completion = (
+            round(
+                sum(w.completion_percentage for w in workflows_list)
+                / len(workflows_list)
+            )
+            if workflows_list
+            else 0
+        )
+
+        return Response(
+            {
+                "total_workflows": len(workflows_list),
+                "active_onboarding": active_onboarding,
+                "active_offboarding": active_offboarding,
+                "completed_workflows": completed_workflows,
+                "cancelled_workflows": cancelled_workflows,
+                "pending_approvals": pending_approvals,
+                "overdue_tasks": overdue_tasks,
+                "average_completion_percentage": avg_completion,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=["post"], url_path="check-deadlines")
+    def check_deadlines(self, request):
+        if not is_hr_or_above(request.user):
+            raise PermissionDenied("Only HR or Admin can trigger deadline checks.")
+        result = check_task_deadlines()
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class WorkflowTaskViewSet(viewsets.ModelViewSet):
+    """
+    Manage tasks inside lifecycle workflows with strict RBAC enforcement.
+    """
+
+    serializer_class = WorkflowTaskSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["order", "due_date", "priority", "status", "created_at"]
+    ordering = ["order", "due_date", "id"]
+
+    def get_queryset(self):
+        accessible_workflows = _accessible_workflows_queryset(self.request.user)
+        qs = (
+            WorkflowTask.objects.select_related(
+                "workflow",
+                "workflow__employee",
+                "assigned_to",
+                "approved_by",
+                "completed_by",
+            )
+            .prefetch_related("attachments", "attachments__uploaded_by")
+            .filter(workflow__in=accessible_workflows)
+        )
+        params = self.request.query_params
+        workflow_id = params.get("workflow")
+        if workflow_id:
+            qs = qs.filter(workflow_id=workflow_id)
+        task_status = params.get("status")
+        if task_status:
+            qs = qs.filter(status=task_status.upper())
+        priority = params.get("priority")
+        if priority:
+            qs = qs.filter(priority=priority.upper())
+        assigned_to = params.get("assigned_to")
+        if assigned_to:
+            qs = qs.filter(assigned_to_id=assigned_to)
+        if params.get("my_tasks", "").lower() == "true":
+            profile = getattr(self.request.user, "profile", None)
+            own_emp = profile.employee if profile else None
+            if own_emp:
+                qs = qs.filter(
+                    Q(assigned_to=self.request.user) | Q(workflow__employee=own_emp)
+                )
+            else:
+                qs = qs.filter(assigned_to=self.request.user)
+        if params.get("overdue", "").lower() == "true":
+            today = timezone.localdate()
+            qs = qs.filter(due_date__isnull=False, due_date__lt=today).exclude(
+                status="COMPLETED"
+            )
+        return qs
+
+    def perform_create(self, serializer):
+        if not is_hr_or_above(self.request.user):
+            raise PermissionDenied("Only HR or Admin can add workflow tasks.")
+        task = serializer.save()
+        record_audit(
+            task.workflow,
+            action="TASK_CREATED",
+            actor=self.request.user,
+            task=task,
+            new_status=task.status,
+            new_assignee=task.assigned_to,
+            details=f"Task '{task.title}' added.",
+        )
+
+    def perform_update(self, serializer):
+        task = self.get_object()
+        if not _can_modify_task(self.request.user, task):
+            raise PermissionDenied("You do not have permission to update this task.")
+        if not is_hr_or_above(self.request.user):
+            # Non-HR users can only update status and completion_notes
+            allowed_keys = {"status", "completion_notes"}
+            extra = set(self.request.data.keys()) - allowed_keys
+            if extra:
+                raise PermissionDenied(
+                    "You can only update task status and completion notes."
+                )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if not is_hr_or_above(self.request.user):
+            raise PermissionDenied("Only HR or Admin can delete workflow tasks.")
+        record_audit(
+            instance.workflow,
+            action="TASK_DELETED",
+            actor=self.request.user,
+            previous_status=instance.status,
+            details=f"Task '{instance.title}' deleted.",
+        )
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="update-status")
+    def update_status(self, request, pk=None):
+        task = self.get_object()
+        if not _can_modify_task(request.user, task):
+            raise PermissionDenied("You do not have permission to update this task.")
+        new_status = (request.data.get("status") or "").upper()
+        valid = {choice[0] for choice in WorkflowTask.STATUS_CHOICES}
+        if new_status not in valid:
+            raise ValidationError(
+                {"status": f"Invalid status. Choose from: {', '.join(sorted(valid))}."}
+            )
+        notes = request.data.get("completion_notes")
+        try:
+            task = lifecycle_update_task_status(
+                task, new_status, request.user, completion_notes=notes
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        task = self.get_object()
+        if not _can_modify_task(request.user, task):
+            raise PermissionDenied("You do not have permission to complete this task.")
+        notes = request.data.get("completion_notes", "")
+        try:
+            task = lifecycle_update_task_status(
+                task, "COMPLETED", request.user, completion_notes=notes
+            )
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="assign")
+    def assign(self, request, pk=None):
+        task = self.get_object()
+        user = request.user
+        if not (
+            is_hr_or_above(user)
+            or (
+                get_role(user) == ROLE_MANAGER
+                and is_direct_manager(user, task.workflow.employee)
+            )
+        ):
+            raise PermissionDenied("You do not have permission to reassign this task.")
+        assignee_id = request.data.get("assigned_to")
+        new_assignee = None
+        if assignee_id is not None and assignee_id != "":
+            from django.contrib.auth.models import User
+
+            try:
+                new_assignee = User.objects.get(pk=assignee_id, is_active=True)
+            except User.DoesNotExist as exc:
+                raise ValidationError(
+                    {"assigned_to": "Active user not found."}
+                ) from exc
+        try:
+            task = lifecycle_assign_task(task, new_assignee, user)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="approve")
+    def approve(self, request, pk=None):
+        task = self.get_object()
+        user = request.user
+        if not (
+            is_hr_or_above(user)
+            or (
+                get_role(user) == ROLE_MANAGER
+                and is_direct_manager(user, task.workflow.employee)
+            )
+        ):
+            raise PermissionDenied(
+                "Only HR/Admin or direct managers can approve tasks."
+            )
+        notes = request.data.get("notes", "")
+        try:
+            task = lifecycle_approve_task(task, user, notes=notes)
+        except DjangoValidationError as exc:
+            raise ValidationError({"detail": exc.messages}) from exc
+        return Response(WorkflowTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="attachments")
+    def upload_attachment(self, request, pk=None):
+        task = self.get_object()
+        profile = getattr(request.user, "profile", None)
+        own_emp = profile.employee if profile else None
+        is_workflow_owner = bool(own_emp and task.workflow.employee_id == own_emp.id)
+        if not (_can_modify_task(request.user, task) or is_workflow_owner):
+            raise PermissionDenied(
+                "You do not have permission to upload attachments to this task."
+            )
+        payload = {
+            "task": task.id,
+            "file": request.FILES.get("file"),
+            "description": request.data.get("description", ""),
+        }
+        serializer = WorkflowAttachmentSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        attachment = serializer.save(uploaded_by=request.user)
+        record_audit(
+            task.workflow,
+            action="ATTACHMENT_UPLOADED",
+            actor=request.user,
+            task=task,
+            details=f"Uploaded '{os.path.basename(attachment.file.name)}'.",
+        )
+        return Response(
+            WorkflowAttachmentSerializer(attachment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class WorkflowAttachmentViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Secure access and download for workflow task attachments.
+    """
+
+    serializer_class = WorkflowAttachmentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        accessible_workflows = _accessible_workflows_queryset(self.request.user)
+        return WorkflowAttachment.objects.select_related(
+            "task", "task__workflow", "uploaded_by"
+        ).filter(task__workflow__in=accessible_workflows)
+
+    @action(detail=True, methods=["get"], url_path="download")
+    def download(self, request, pk=None):
+        attachment = self.get_object()
+        if not attachment.file:
+            raise Http404("Attachment file not found.")
+        filename = os.path.basename(attachment.file.name)
+        response = FileResponse(
+            attachment.file.open("rb"), as_attachment=False, filename=filename
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Disposition"] = f'inline; filename="{filename}"'
+        return response

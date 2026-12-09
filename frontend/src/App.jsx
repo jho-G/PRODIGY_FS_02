@@ -12,6 +12,7 @@ import Attendance from './pages/Attendance';
 import Shifts from './pages/Shifts';
 import Payroll from './pages/Payroll';
 import Performance from './pages/Performance';
+import Lifecycle from './pages/Lifecycle';
 
 export default function App() {
   return (
@@ -34,6 +35,8 @@ export default function App() {
                 <Route path="/shifts" element={<Shifts />} />
                 <Route path="/payroll" element={<Payroll />} />
                 <Route path="/performance" element={<Performance />} />
+                <Route path="/lifecycle" element={<Lifecycle />} />
+                <Route path="/lifecycle/:id" element={<Lifecycle />} />
               </Route>
             </Route>
 

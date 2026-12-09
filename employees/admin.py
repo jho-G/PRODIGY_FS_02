@@ -8,10 +8,16 @@ from .models import (
     EmploymentEvent,
     Holiday,
     LeaveRequest,
+    LifecycleWorkflow,
     Notification,
     Payslip,
     PerformanceReview,
     UserProfile,
+    WorkflowAttachment,
+    WorkflowAuditLog,
+    WorkflowTask,
+    WorkflowTemplate,
+    WorkflowTemplateTask,
 )
 
 
@@ -152,3 +158,71 @@ class NotificationAdmin(admin.ModelAdmin):
     list_display = ("recipient", "verb", "is_read", "created_at")
     list_filter = ("is_read",)
     search_fields = ("recipient__username", "verb")
+
+
+@admin.register(WorkflowTemplate)
+class WorkflowTemplateAdmin(admin.ModelAdmin):
+    list_display = ("name", "workflow_type", "department", "job_role", "is_active")
+    list_filter = ("workflow_type", "is_active", "department")
+    search_fields = ("name", "job_role")
+
+
+@admin.register(WorkflowTemplateTask)
+class WorkflowTemplateTaskAdmin(admin.ModelAdmin):
+    list_display = ("template", "title", "default_assignee_role", "priority", "order")
+    list_filter = ("default_assignee_role", "priority")
+
+
+@admin.register(LifecycleWorkflow)
+class LifecycleWorkflowAdmin(admin.ModelAdmin):
+    list_display = (
+        "employee",
+        "workflow_type",
+        "status",
+        "start_date",
+        "target_completion_date",
+        "initiated_by",
+    )
+    list_filter = ("workflow_type", "status", "account_deactivated")
+    search_fields = (
+        "employee__first_name",
+        "employee__last_name",
+        "employee__employee_id",
+    )
+
+
+@admin.register(WorkflowTask)
+class WorkflowTaskAdmin(admin.ModelAdmin):
+    list_display = (
+        "workflow",
+        "title",
+        "assigned_to",
+        "status",
+        "priority",
+        "due_date",
+    )
+    list_filter = ("status", "priority", "is_mandatory")
+    search_fields = ("title", "workflow__employee__first_name")
+
+
+@admin.register(WorkflowAttachment)
+class WorkflowAttachmentAdmin(admin.ModelAdmin):
+    list_display = ("task", "uploaded_by", "uploaded_at")
+
+
+@admin.register(WorkflowAuditLog)
+class WorkflowAuditLogAdmin(admin.ModelAdmin):
+    list_display = ("workflow", "action", "actor", "created_at")
+    list_filter = ("action",)
+    readonly_fields = (
+        "workflow",
+        "task",
+        "actor",
+        "action",
+        "previous_status",
+        "new_status",
+        "previous_assignee",
+        "new_assignee",
+        "details",
+        "created_at",
+    )

@@ -44,6 +44,7 @@ from .models import (
     EmploymentEvent,
     Holiday,
     LeaveRequest,
+    LifecycleWorkflow,
     Notification,
     OfficeLocation,
     OvertimeRecord,
@@ -52,6 +53,8 @@ from .models import (
     Shift,
     ShiftAssignment,
     UserProfile,
+    WorkflowAuditLog,
+    WorkflowTask,
 )
 
 # ---------------------------------------------------------------------------
@@ -2779,3 +2782,398 @@ class OvertimeWorkflowTests(APITestCase):
         slip = Payslip.objects.get(employee=self.emp, period_year=2026, period_month=3)
         self.assertGreater(slip.overtime_pay, 0)
         self.assertGreater(slip.gross_pay, slip.basic_salary)
+
+
+# ---------------------------------------------------------------------------
+# Employee Onboarding & Offboarding Lifecycle Tests
+# ---------------------------------------------------------------------------
+
+
+class LifecycleWorkflowTests(APITestCase):
+    def setUp(self):
+        self.dept_eng = Department.objects.create(name="Engineering")
+        self.dept_sales = Department.objects.create(name="Sales")
+
+        self.admin_emp = _make_employee(
+            "EMP-LC-ADM", department=self.dept_eng, position="CTO"
+        )
+        self.admin = _user_with_role("lc_admin", "ADMIN", employee=self.admin_emp)
+
+        self.hr_emp = _make_employee(
+            "EMP-LC-HR", department=self.dept_eng, position="HR Lead"
+        )
+        self.hr_user = _user_with_role("lc_hr", "HR", employee=self.hr_emp)
+
+        self.mgr_emp = _make_employee(
+            "EMP-LC-MGR", department=self.dept_eng, position="Eng Manager"
+        )
+        self.mgr_user = _user_with_role("lc_mgr", "MANAGER", employee=self.mgr_emp)
+
+        self.emp1 = _make_employee(
+            "EMP-LC-1",
+            department=self.dept_eng,
+            manager=self.mgr_emp,
+            position="Software Engineer",
+        )
+        self.emp1_user = _user_with_role("lc_emp1", "EMPLOYEE", employee=self.emp1)
+
+        self.emp2 = _make_employee(
+            "EMP-LC-2",
+            department=self.dept_sales,
+            position="Account Executive",
+        )
+        self.emp2_user = _user_with_role("lc_emp2", "EMPLOYEE", employee=self.emp2)
+
+        self.temp_media = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_media, ignore_errors=True)
+
+    def test_auto_onboarding_initiated_on_employee_create(self):
+        self.client.force_authenticate(user=self.hr_user)
+        payload = {
+            "employee_id": "EMP-LC-NEW",
+            "first_name": "Abebe",
+            "last_name": "Tadesse",
+            "email": "abebe.tadesse@example.com",
+            "date_of_birth": "1996-03-15",
+            "gender": "M",
+            "address": "Addis Ababa",
+            "department": self.dept_eng.id,
+            "position": "Backend Engineer",
+            "salary": "75000",
+        }
+        res = self.client.post("/api/employees/", payload)
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        wf = LifecycleWorkflow.objects.get(
+            employee_id=res.data["id"], workflow_type="ONBOARDING"
+        )
+        self.assertEqual(wf.status, "IN_PROGRESS")
+        self.assertGreaterEqual(wf.tasks.count(), 10)
+        self.assertTrue(
+            EmploymentEvent.objects.filter(
+                employee_id=res.data["id"], event_type="ONBOARDING_STARTED"
+            ).exists()
+        )
+        self.assertTrue(
+            WorkflowAuditLog.objects.filter(
+                workflow=wf, action="WORKFLOW_INITIATED"
+            ).exists()
+        )
+
+    def test_manual_onboarding_and_duplicate_prevention(self):
+        self.client.force_authenticate(user=self.hr_user)
+        res = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id, "reason": "Manual onboarding"},
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+
+        # Duplicate active onboarding must be rejected
+        dup = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        )
+        self.assertEqual(dup.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_template_selection_by_department_and_role(self):
+        self.client.force_authenticate(user=self.hr_user)
+        tpl_res = self.client.post(
+            "/api/lifecycle-templates/",
+            {
+                "name": "Engineering SWE Onboarding",
+                "workflow_type": "ONBOARDING",
+                "department": self.dept_eng.id,
+                "job_role": "Software Engineer",
+                "is_active": True,
+                "tasks": [
+                    {
+                        "title": "Setup Dev Workstation",
+                        "default_assignee_role": "ADMIN",
+                        "priority": "HIGH",
+                        "due_days_offset": 1,
+                        "is_mandatory": True,
+                    },
+                    {
+                        "title": "Read Engineering Handbook",
+                        "default_assignee_role": "EMPLOYEE",
+                        "priority": "MEDIUM",
+                        "due_days_offset": 3,
+                        "is_mandatory": False,
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(tpl_res.status_code, status.HTTP_201_CREATED)
+
+        wf_res = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        )
+        self.assertEqual(wf_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(wf_res.data["template_name"], "Engineering SWE Onboarding")
+        self.assertEqual(wf_res.data["total_tasks"], 2)
+
+    def test_mandatory_task_validation_and_workflow_completion(self):
+        self.client.force_authenticate(user=self.hr_user)
+        wf_res = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        )
+        wf_id = wf_res.data["id"]
+
+        # Completing while mandatory tasks remain pending must fail
+        fail_res = self.client.post(f"/api/lifecycle-workflows/{wf_id}/complete/")
+        self.assertEqual(fail_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Complete all mandatory tasks and approve any that require approval
+        wf = LifecycleWorkflow.objects.get(pk=wf_id)
+        for task in wf.tasks.filter(is_mandatory=True):
+            res = self.client.post(
+                f"/api/lifecycle-tasks/{task.id}/complete/",
+                {"completion_notes": "Done"},
+            )
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            if task.requires_approval:
+                app_res = self.client.post(f"/api/lifecycle-tasks/{task.id}/approve/")
+                self.assertEqual(app_res.status_code, status.HTTP_200_OK)
+
+        ok_res = self.client.post(f"/api/lifecycle-workflows/{wf_id}/complete/")
+        self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(ok_res.data["status"], "COMPLETED")
+        self.assertTrue(
+            EmploymentEvent.objects.filter(
+                employee=self.emp1, event_type="ONBOARDING_COMPLETED"
+            ).exists()
+        )
+
+    def test_offboarding_preserves_records_and_admin_deactivation(self):
+        # Seed historical attendance/leave/payslip
+        LeaveRequest.objects.create(
+            employee=self.emp1,
+            leave_type="VL",
+            start_date=date.today(),
+            end_date=date.today(),
+            status="PENDING",
+        )
+        Payslip.objects.create(
+            employee=self.emp1,
+            period_year=2026,
+            period_month=11,
+            basic_salary=5000,
+        )
+
+        self.client.force_authenticate(user=self.hr_user)
+        future_lwd = date.today() + timedelta(days=7)
+        res = self.client.post(
+            "/api/lifecycle-workflows/initiate-offboarding/",
+            {
+                "employee": self.emp1.id,
+                "reason": "Voluntary resignation",
+                "last_working_day": future_lwd.isoformat(),
+            },
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        wf_id = res.data["id"]
+
+        # Employee and user remain active on initiation
+        self.emp1.refresh_from_db()
+        self.emp1_user.refresh_from_db()
+        self.assertTrue(self.emp1.is_active)
+        self.assertTrue(self.emp1_user.is_active)
+
+        # HR can read offboarding summary (leave + payroll)
+        sum_res = self.client.get(
+            f"/api/lifecycle-workflows/{wf_id}/offboarding-summary/"
+        )
+        self.assertEqual(sum_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(sum_res.data["pending_leave_requests"], 1)
+        self.assertIsNotNone(sum_res.data["latest_payslip"])
+
+        # HR cannot deactivate account (Admin only)
+        hr_deact = self.client.post(
+            f"/api/lifecycle-workflows/{wf_id}/deactivate-account/"
+        )
+        self.assertEqual(hr_deact.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Admin cannot deactivate before last_working_day without force
+        self.client.force_authenticate(user=self.admin)
+        early_deact = self.client.post(
+            f"/api/lifecycle-workflows/{wf_id}/deactivate-account/"
+        )
+        self.assertEqual(early_deact.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Admin force deactivation succeeds and preserves historical records
+        ok_deact = self.client.post(
+            f"/api/lifecycle-workflows/{wf_id}/deactivate-account/",
+            {"force": True},
+        )
+        self.assertEqual(ok_deact.status_code, status.HTTP_200_OK)
+        self.emp1.refresh_from_db()
+        self.emp1_user.refresh_from_db()
+        self.assertFalse(self.emp1.is_active)
+        self.assertFalse(self.emp1_user.is_active)
+        self.assertTrue(Payslip.objects.filter(employee=self.emp1).exists())
+        self.assertTrue(LeaveRequest.objects.filter(employee=self.emp1).exists())
+        self.assertTrue(
+            EmploymentEvent.objects.filter(
+                employee=self.emp1, event_type="ACCOUNT_DEACTIVATED"
+            ).exists()
+        )
+
+    def test_rbac_manager_and_employee_scoping(self):
+        self.client.force_authenticate(user=self.hr_user)
+        wf1 = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp1.id},
+        ).data
+        wf2 = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {"employee": self.emp2.id},
+        ).data
+
+        # Manager sees direct report (emp1) but NOT emp2
+        self.client.force_authenticate(user=self.mgr_user)
+        mgr_list = self.client.get("/api/lifecycle-workflows/").data
+        mgr_ids = {w["id"] for w in mgr_list["results"]}
+        self.assertIn(wf1["id"], mgr_ids)
+        self.assertNotIn(wf2["id"], mgr_ids)
+        self.assertEqual(
+            self.client.get(f"/api/lifecycle-workflows/{wf2['id']}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        # Employee sees only own workflow and cannot initiate or cancel
+        self.client.force_authenticate(user=self.emp1_user)
+        emp_list = self.client.get("/api/lifecycle-workflows/").data
+        emp_ids = {w["id"] for w in emp_list["results"]}
+        self.assertEqual(emp_ids, {wf1["id"]})
+        self.assertEqual(
+            self.client.post(
+                "/api/lifecycle-workflows/initiate-onboarding/",
+                {"employee": self.emp2.id},
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/lifecycle-workflows/{wf1['id']}/cancel/"
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # Employee cannot update a task assigned to HR
+        hr_task = WorkflowTask.objects.filter(
+            workflow_id=wf1["id"], assigned_to=self.hr_user
+        ).first()
+        self.assertIsNotNone(hr_task)
+        self.assertEqual(
+            self.client.post(
+                f"/api/lifecycle-tasks/{hr_task.id}/update-status/",
+                {"status": "COMPLETED"},
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_attachment_upload_security_and_download(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        with override_settings(MEDIA_ROOT=self.temp_media):
+            self.client.force_authenticate(user=self.hr_user)
+            wf = self.client.post(
+                "/api/lifecycle-workflows/initiate-onboarding/",
+                {"employee": self.emp1.id},
+            ).data
+            emp_task = WorkflowTask.objects.filter(
+                workflow_id=wf["id"], assigned_to=self.emp1_user
+            ).first()
+
+            # Disallowed file extension (.exe)
+            self.client.force_authenticate(user=self.emp1_user)
+            bad_file = SimpleUploadedFile("malware.exe", b"MZ...")
+            bad_res = self.client.post(
+                f"/api/lifecycle-tasks/{emp_task.id}/attachments/",
+                {"file": bad_file},
+                format="multipart",
+            )
+            self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+            # Valid PDF upload
+            good_file = SimpleUploadedFile(
+                "passport.pdf", b"%PDF-1.4 content", content_type="application/pdf"
+            )
+            good_res = self.client.post(
+                f"/api/lifecycle-tasks/{emp_task.id}/attachments/",
+                {"file": good_file, "description": "Passport scan"},
+                format="multipart",
+            )
+            self.assertEqual(good_res.status_code, status.HTTP_201_CREATED)
+            att_id = good_res.data["id"]
+
+            # Owner can download with nosniff header
+            dl_res = self.client.get(f"/api/lifecycle-attachments/{att_id}/download/")
+            self.assertEqual(dl_res.status_code, status.HTTP_200_OK)
+            self.assertEqual(dl_res["X-Content-Type-Options"], "nosniff")
+
+            # Another employee cannot download
+            self.client.force_authenticate(user=self.emp2_user)
+            other_dl = self.client.get(f"/api/lifecycle-attachments/{att_id}/download/")
+            self.assertEqual(other_dl.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_overdue_detection_and_deduplicated_notifications(self):
+        self.client.force_authenticate(user=self.hr_user)
+        wf = self.client.post(
+            "/api/lifecycle-workflows/initiate-onboarding/",
+            {
+                "employee": self.emp1.id,
+                "start_date": (date.today() - timedelta(days=10)).isoformat(),
+            },
+        ).data
+
+        # Scan deadlines twice; notifications should be deduplicated
+        res1 = self.client.post("/api/lifecycle-workflows/check-deadlines/")
+        self.assertEqual(res1.status_code, status.HTTP_200_OK)
+        self.assertGreater(res1.data["overdue"], 0)
+        count_after_first = Notification.objects.filter(
+            verb__startswith="Overdue lifecycle task:"
+        ).count()
+        self.assertGreater(count_after_first, 0)
+
+        self.client.post("/api/lifecycle-workflows/check-deadlines/")
+        count_after_second = Notification.objects.filter(
+            verb__startswith="Overdue lifecycle task:"
+        ).count()
+        self.assertEqual(count_after_first, count_after_second)
+
+        # Stats endpoint reflects overdue tasks
+        stats_res = self.client.get("/api/lifecycle-workflows/stats/")
+        self.assertEqual(stats_res.status_code, status.HTTP_200_OK)
+        self.assertGreater(stats_res.data["overdue_tasks"], 0)
+
+        # Task assignment audit log
+        task = WorkflowTask.objects.filter(workflow_id=wf["id"]).first()
+        assign_res = self.client.post(
+            f"/api/lifecycle-tasks/{task.id}/assign/",
+            {"assigned_to": self.mgr_user.id},
+        )
+        self.assertEqual(assign_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            WorkflowAuditLog.objects.filter(
+                workflow_id=wf["id"], task=task, action="TASK_ASSIGNED"
+            ).exists()
+        )
+
+    def test_transaction_rollback_on_failure(self):
+        from employees.services.lifecycle import initiate_onboarding
+
+        with (
+            patch(
+                "employees.services.lifecycle._create_tasks_for_workflow",
+                side_effect=RuntimeError("Simulated DB failure"),
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            initiate_onboarding(employee=self.emp1, initiated_by=self.hr_user)
+
+        self.assertFalse(LifecycleWorkflow.objects.filter(employee=self.emp1).exists())
