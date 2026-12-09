@@ -3118,9 +3118,7 @@ class LifecycleWorkflowTests(APITestCase):
 
             # Another employee cannot download
             self.client.force_authenticate(user=self.emp2_user)
-            other_dl = self.client.get(
-                f"/api/lifecycle-attachments/{att_id}/download/"
-            )
+            other_dl = self.client.get(f"/api/lifecycle-attachments/{att_id}/download/")
             self.assertEqual(other_dl.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_overdue_detection_and_deduplicated_notifications(self):
@@ -3169,12 +3167,13 @@ class LifecycleWorkflowTests(APITestCase):
     def test_transaction_rollback_on_failure(self):
         from employees.services.lifecycle import initiate_onboarding
 
-        with patch(
-            "employees.services.lifecycle._create_tasks_for_workflow",
-            side_effect=RuntimeError("Simulated DB failure"),
-        ), self.assertRaises(RuntimeError):
+        with (
+            patch(
+                "employees.services.lifecycle._create_tasks_for_workflow",
+                side_effect=RuntimeError("Simulated DB failure"),
+            ),
+            self.assertRaises(RuntimeError),
+        ):
             initiate_onboarding(employee=self.emp1, initiated_by=self.hr_user)
 
-        self.assertFalse(
-            LifecycleWorkflow.objects.filter(employee=self.emp1).exists()
-        )
+        self.assertFalse(LifecycleWorkflow.objects.filter(employee=self.emp1).exists())

@@ -193,7 +193,14 @@ class LifecycleWorkflowAdmin(admin.ModelAdmin):
 
 @admin.register(WorkflowTask)
 class WorkflowTaskAdmin(admin.ModelAdmin):
-    list_display = ("workflow", "title", "assigned_to", "status", "priority", "due_date")
+    list_display = (
+        "workflow",
+        "title",
+        "assigned_to",
+        "status",
+        "priority",
+        "due_date",
+    )
     list_filter = ("status", "priority", "is_mandatory")
     search_fields = ("title", "workflow__employee__first_name")
 

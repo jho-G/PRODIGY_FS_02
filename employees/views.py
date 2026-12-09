@@ -2440,9 +2440,7 @@ def _accessible_workflows_queryset(user):
         ).distinct()
 
     if own_emp:
-        return qs.filter(
-            Q(employee=own_emp) | Q(tasks__assigned_to=user)
-        ).distinct()
+        return qs.filter(Q(employee=own_emp) | Q(tasks__assigned_to=user)).distinct()
 
     return qs.filter(tasks__assigned_to=user).distinct()
 
@@ -2657,9 +2655,7 @@ class LifecycleWorkflowViewSet(viewsets.ModelViewSet):
         workflow = self.get_object()
         force = bool(request.data.get("force", False))
         try:
-            workflow = lifecycle_deactivate_account(
-                workflow, request.user, force=force
-            )
+            workflow = lifecycle_deactivate_account(workflow, request.user, force=force)
         except DjangoValidationError as exc:
             raise ValidationError({"detail": exc.messages}) from exc
         return Response(
@@ -2913,7 +2909,9 @@ class WorkflowTaskViewSet(viewsets.ModelViewSet):
                 and is_direct_manager(user, task.workflow.employee)
             )
         ):
-            raise PermissionDenied("Only HR/Admin or direct managers can approve tasks.")
+            raise PermissionDenied(
+                "Only HR/Admin or direct managers can approve tasks."
+            )
         notes = request.data.get("notes", "")
         try:
             task = lifecycle_approve_task(task, user, notes=notes)

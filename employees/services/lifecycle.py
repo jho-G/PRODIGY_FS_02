@@ -258,9 +258,7 @@ def select_template(workflow_type, employee, explicit_template=None):
                 f"{explicit_template.workflow_type}, not {workflow_type}."
             )
         if not explicit_template.is_active:
-            raise ValidationError(
-                f"Template '{explicit_template.name}' is inactive."
-            )
+            raise ValidationError(f"Template '{explicit_template.name}' is inactive.")
         return explicit_template
 
     base_qs = WorkflowTemplate.objects.filter(
@@ -437,7 +435,9 @@ def initiate_onboarding(
         created_by=initiated_by,
     )
 
-    _create_tasks_for_workflow(workflow, resolved_template, effective_start, initiated_by)
+    _create_tasks_for_workflow(
+        workflow, resolved_template, effective_start, initiated_by
+    )
     notify_lifecycle_workflow_created(workflow)
     return workflow
 
@@ -511,7 +511,9 @@ def initiate_offboarding(
         created_by=initiated_by,
     )
 
-    _create_tasks_for_workflow(workflow, resolved_template, effective_start, initiated_by)
+    _create_tasks_for_workflow(
+        workflow, resolved_template, effective_start, initiated_by
+    )
     notify_lifecycle_workflow_created(workflow)
     notify_offboarding_deactivation_required(workflow)
     return workflow
@@ -547,7 +549,8 @@ def update_task_status(task, new_status, actor, completion_notes=None):
         task=task,
         previous_status=old_status,
         new_status=new_status,
-        details=completion_notes or f"Status changed from {old_status} to {new_status}.",
+        details=completion_notes
+        or f"Status changed from {old_status} to {new_status}.",
     )
 
     if new_status == "COMPLETED":
@@ -669,7 +672,9 @@ def complete_workflow(workflow, actor, notes=""):
     workflow.approved_by = actor
     workflow.approved_at = now
     if notes:
-        workflow.notes = f"{workflow.notes}\n{notes}".strip() if workflow.notes else notes
+        workflow.notes = (
+            f"{workflow.notes}\n{notes}".strip() if workflow.notes else notes
+        )
     workflow.save()
 
     record_audit(
@@ -745,11 +750,7 @@ def deactivate_employee_account(workflow, actor, force=False):
         raise ValidationError("Account has already been deactivated for this workflow.")
 
     today = date.today()
-    if (
-        not force
-        and workflow.last_working_day
-        and workflow.last_working_day > today
-    ):
+    if not force and workflow.last_working_day and workflow.last_working_day > today:
         raise ValidationError(
             f"Cannot deactivate account before last working day ({workflow.last_working_day})."
         )
@@ -844,7 +845,9 @@ def check_task_deadlines(approaching_days=2):
     today = date.today()
     horizon = today + timedelta(days=approaching_days)
     active_tasks = (
-        WorkflowTask.objects.select_related("workflow", "workflow__employee", "assigned_to")
+        WorkflowTask.objects.select_related(
+            "workflow", "workflow__employee", "assigned_to"
+        )
         .filter(
             workflow__status__in=LifecycleWorkflow.ACTIVE_STATUSES,
             due_date__isnull=False,

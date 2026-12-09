@@ -929,7 +929,9 @@ class WorkflowTaskSerializer(serializers.ModelSerializer):
         source="get_priority_display", read_only=True
     )
     is_overdue = serializers.BooleanField(read_only=True)
-    employee_id = serializers.IntegerField(source="workflow.employee_id", read_only=True)
+    employee_id = serializers.IntegerField(
+        source="workflow.employee_id", read_only=True
+    )
     employee_name = serializers.CharField(
         source="workflow.employee.full_name", read_only=True
     )
