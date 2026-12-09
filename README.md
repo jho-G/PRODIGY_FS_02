@@ -639,6 +639,12 @@ Statuses: `PRESENT`, `LATE` (auto-flagged after 09:00 check-in), `ABSENT`, `LEAV
 | `POST` | `/api/lifecycle-tasks/{id}/approve/` | Approve a completed task requiring approval (HR/Admin/Manager). |
 | `POST` | `/api/lifecycle-tasks/{id}/attachments/` | Upload supporting document (`.pdf`, `.png`, `.jpg`, `.jpeg`, `.doc`, `.docx`, `.xls`, `.xlsx`, max 10 MB). |
 | `GET` | `/api/lifecycle-attachments/{id}/download/` | Securely stream attachment with `X-Content-Type-Options: nosniff`. |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/lifecycle-templates/` | Manage reusable department/role-scoped onboarding & offboarding templates (HR/Admin). |
+
+#### Lifecycle Workflow Architecture & RBAC
+- **Models**: `WorkflowTemplate`, `WorkflowTemplateTask`, `LifecycleWorkflow` (with partial `UniqueConstraint` preventing duplicate active workflows per employee & type), `WorkflowTask`, `WorkflowAttachment`, `WorkflowAuditLog` (immutable), plus `EmploymentEvent` milestones (`ONBOARDING_STARTED`, `ONBOARDING_COMPLETED`, `OFFBOARDING_STARTED`, `OFFBOARDING_COMPLETED`, `ACCOUNT_DEACTIVATED`).
+- **RBAC**:
+  - **ADMIN**: Full workflow & template management, approvals, and authorized account deactivation.
 
 ## 🌱 Mock Data
 
