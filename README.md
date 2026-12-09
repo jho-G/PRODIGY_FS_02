@@ -617,6 +617,41 @@ Statuses: `PRESENT`, `LATE` (auto-flagged after 09:00 check-in), `ABSENT`, `LEAV
 
 ---
 
+### 12. Employee Lifecycle (Onboarding & Offboarding) Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/lifecycle-workflows/` | List RBAC-scoped onboarding/offboarding workflows (supports `search`, `workflow_type`, `status`, `department`, `employee`). |
+| `POST` | `/api/lifecycle-workflows/initiate-onboarding/` | Initiate an onboarding workflow (HR/Admin). Also auto-initiated on `HIRED` `EmploymentEvent`. |
+| `POST` | `/api/lifecycle-workflows/initiate-offboarding/` | Initiate an offboarding workflow with `reason` & `last_working_day` (HR/Admin). |
+| `GET` | `/api/lifecycle-workflows/{id}/` | Retrieve workflow details, tasks, and immutable audit logs. |
+| `POST` | `/api/lifecycle-workflows/{id}/complete/` | Approve and complete workflow (blocks if mandatory tasks are incomplete/unapproved). |
+| `POST` | `/api/lifecycle-workflows/{id}/cancel/` | Cancel an active workflow with audit trail (HR/Admin). |
+| `POST` | `/api/lifecycle-workflows/{id}/deactivate-account/` | Authorized Admin-only account deactivation preserving historical records. |
+| `GET` | `/api/lifecycle-workflows/{id}/offboarding-summary/` | HR/Admin read-only summary of remaining leave, attendance flags, and latest payslip. |
+| `GET` | `/api/lifecycle-workflows/{id}/audit-logs/` | Immutable workflow and task audit history. |
+| `GET` | `/api/lifecycle-workflows/stats/` | Dashboard metrics (active onboarding/offboarding, overdue tasks, pending approvals). |
+| `POST` | `/api/lifecycle-workflows/check-deadlines/` | Scan active tasks for approaching/overdue deadlines and send deduplicated alerts (HR/Admin). |
+| `GET` / `POST` | `/api/lifecycle-tasks/` | List RBAC-scoped tasks (`my_tasks=true`, `overdue=true`) or add tasks (HR/Admin). |
+| `POST` | `/api/lifecycle-tasks/{id}/update-status/` | Update task status (`PENDING`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`) and comments. |
+| `POST` | `/api/lifecycle-tasks/{id}/complete/` | Mark task completed with completion notes. |
+| `POST` | `/api/lifecycle-tasks/{id}/assign/` | Assign or reassign a task (HR/Admin or direct manager). |
+| `POST` | `/api/lifecycle-tasks/{id}/approve/` | Approve a completed task requiring approval (HR/Admin/Manager). |
+| `POST` | `/api/lifecycle-tasks/{id}/attachments/` | Upload supporting document (`.pdf`, `.png`, `.jpg`, `.jpeg`, `.doc`, `.docx`, `.xls`, `.xlsx`, max 10 MB). |
+| `GET` | `/api/lifecycle-attachments/{id}/download/` | Securely stream attachment with `X-Content-Type-Options: nosniff`. |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/lifecycle-templates/` | Manage reusable department/role-scoped onboarding & offboarding templates (HR/Admin). |
+
+#### Lifecycle Workflow Architecture & RBAC
+- **Models**: `WorkflowTemplate`, `WorkflowTemplateTask`, `LifecycleWorkflow` (with partial `UniqueConstraint` preventing duplicate active workflows per employee & type), `WorkflowTask`, `WorkflowAttachment`, `WorkflowAuditLog` (immutable), plus `EmploymentEvent` milestones (`ONBOARDING_STARTED`, `ONBOARDING_COMPLETED`, `OFFBOARDING_STARTED`, `OFFBOARDING_COMPLETED`, `ACCOUNT_DEACTIVATED`).
+- **RBAC**:
+  - **ADMIN**: Full workflow & template management, approvals, and authorized account deactivation.
+  - **HR**: Initiate/manage onboarding & offboarding, assign/approve tasks, review offboarding leave/payroll summaries.
+  - **MANAGER**: View direct reports' workflows, complete/approve assigned handover tasks, reassign team tasks.
+  - **EMPLOYEE**: Self-service view of own workflow & assigned tasks, update status, add comments, upload documents.
+- **Migrations & Testing**: Run `python manage.py migrate` to apply `0012_...`, and `python manage.py test employees.tests.LifecycleWorkflowTests` (or `python manage.py test` for the full suite).
+
+---
+
 ## 🌱 Mock Data
 
 Populate the database with a realistic mock workforce for development and demos:
