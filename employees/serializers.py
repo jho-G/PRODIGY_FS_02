@@ -12,6 +12,7 @@ from .models import (
     EmploymentEvent,
     Holiday,
     LeaveRequest,
+    LifecycleWorkflow,
     Notification,
     OfficeLocation,
     OvertimeRecord,
@@ -19,6 +20,11 @@ from .models import (
     PerformanceReview,
     Shift,
     ShiftAssignment,
+    WorkflowAttachment,
+    WorkflowAuditLog,
+    WorkflowTask,
+    WorkflowTemplate,
+    WorkflowTemplateTask,
     working_days_between,
 )
 from .permissions import get_role, is_hr_or_above
@@ -747,3 +753,429 @@ class OvertimeRecordSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+
+# ---------------------------------------------------------------------------
+# Employee Lifecycle (Onboarding & Offboarding) Serializers
+# ---------------------------------------------------------------------------
+
+ALLOWED_LIFECYCLE_ATTACHMENT_EXTS = {
+    "pdf",
+    "png",
+    "jpg",
+    "jpeg",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+}
+
+
+class WorkflowTemplateTaskSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkflowTemplateTask
+        fields = [
+            "id",
+            "title",
+            "description",
+            "default_assignee_role",
+            "priority",
+            "due_days_offset",
+            "is_mandatory",
+            "requires_approval",
+            "order",
+        ]
+        read_only_fields = ["id"]
+
+
+class WorkflowTemplateSerializer(serializers.ModelSerializer):
+    tasks = WorkflowTemplateTaskSerializer(many=True, required=False)
+    department_name = serializers.CharField(
+        source="department.name", read_only=True, default=None
+    )
+    created_by_username = serializers.CharField(
+        source="created_by.username", read_only=True, default=None
+    )
+    workflow_type_display = serializers.CharField(
+        source="get_workflow_type_display", read_only=True
+    )
+
+    class Meta:
+        model = WorkflowTemplate
+        fields = [
+            "id",
+            "name",
+            "workflow_type",
+            "workflow_type_display",
+            "department",
+            "department_name",
+            "job_role",
+            "description",
+            "is_active",
+            "is_default",
+            "created_by",
+            "created_by_username",
+            "tasks",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "created_by",
+            "created_by_username",
+            "created_at",
+            "updated_at",
+        ]
+
+    def create(self, validated_data):
+        tasks_data = validated_data.pop("tasks", [])
+        template = WorkflowTemplate.objects.create(**validated_data)
+        for idx, task_data in enumerate(tasks_data, start=1):
+            WorkflowTemplateTask.objects.create(
+                template=template,
+                order=task_data.pop("order", idx) or idx,
+                **task_data,
+            )
+        return template
+
+    def update(self, instance, validated_data):
+        tasks_data = validated_data.pop("tasks", None)
+        for attr, val in validated_data.items():
+            setattr(instance, attr, val)
+        instance.save()
+        if tasks_data is not None:
+            instance.tasks.all().delete()
+            for idx, task_data in enumerate(tasks_data, start=1):
+                WorkflowTemplateTask.objects.create(
+                    template=instance,
+                    order=task_data.pop("order", idx) or idx,
+                    **task_data,
+                )
+        return instance
+
+
+class WorkflowAttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by_username = serializers.CharField(
+        source="uploaded_by.username", read_only=True, default=None
+    )
+    file_name = serializers.CharField(source="file.name", read_only=True)
+    file_size = serializers.SerializerMethodField()
+    file_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkflowAttachment
+        fields = [
+            "id",
+            "task",
+            "file",
+            "file_name",
+            "file_size",
+            "file_url",
+            "uploaded_by",
+            "uploaded_by_username",
+            "uploaded_at",
+            "description",
+        ]
+        read_only_fields = [
+            "id",
+            "file_name",
+            "file_size",
+            "file_url",
+            "uploaded_by",
+            "uploaded_by_username",
+            "uploaded_at",
+        ]
+
+    def get_file_size(self, obj):
+        try:
+            return obj.file.size
+        except (ValueError, OSError):
+            return 0
+
+    def get_file_url(self, obj):
+        try:
+            if obj.file:
+                return f"/api/lifecycle-attachments/{obj.id}/download/"
+            return None
+        except ValueError:
+            return None
+
+    def validate_file(self, value):
+        max_bytes = 10 * 1024 * 1024
+        ext = value.name.rsplit(".", 1)[-1].lower() if "." in value.name else ""
+        if ext not in ALLOWED_LIFECYCLE_ATTACHMENT_EXTS:
+            raise serializers.ValidationError(
+                f'Unsupported file type ".{ext}". Allowed: '
+                f"{', '.join(sorted(ALLOWED_LIFECYCLE_ATTACHMENT_EXTS))}."
+            )
+        if value.size > max_bytes:
+            raise serializers.ValidationError("File exceeds the 10 MB limit.")
+        return value
+
+
+class WorkflowTaskSerializer(serializers.ModelSerializer):
+    assigned_to_username = serializers.CharField(
+        source="assigned_to.username", read_only=True, default=None
+    )
+    assigned_to_name = serializers.SerializerMethodField()
+    approved_by_username = serializers.CharField(
+        source="approved_by.username", read_only=True, default=None
+    )
+    completed_by_username = serializers.CharField(
+        source="completed_by.username", read_only=True, default=None
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    priority_display = serializers.CharField(
+        source="get_priority_display", read_only=True
+    )
+    is_overdue = serializers.BooleanField(read_only=True)
+    employee_id = serializers.IntegerField(source="workflow.employee_id", read_only=True)
+    employee_name = serializers.CharField(
+        source="workflow.employee.full_name", read_only=True
+    )
+    workflow_type = serializers.CharField(
+        source="workflow.workflow_type", read_only=True
+    )
+    attachments = WorkflowAttachmentSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = WorkflowTask
+        fields = [
+            "id",
+            "workflow",
+            "workflow_type",
+            "employee_id",
+            "employee_name",
+            "title",
+            "description",
+            "assigned_to",
+            "assigned_to_username",
+            "assigned_to_name",
+            "assigned_role",
+            "status",
+            "status_display",
+            "priority",
+            "priority_display",
+            "due_date",
+            "is_overdue",
+            "is_mandatory",
+            "requires_approval",
+            "approved_by",
+            "approved_by_username",
+            "approved_at",
+            "completed_by",
+            "completed_by_username",
+            "completed_at",
+            "completion_notes",
+            "order",
+            "attachments",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "approved_by",
+            "approved_by_username",
+            "approved_at",
+            "completed_by",
+            "completed_by_username",
+            "completed_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_assigned_to_name(self, obj):
+        if not obj.assigned_to:
+            return None
+        full = obj.assigned_to.get_full_name()
+        return full if full else obj.assigned_to.username
+
+
+class WorkflowAuditLogSerializer(serializers.ModelSerializer):
+    actor_username = serializers.CharField(
+        source="actor.username", read_only=True, default=None
+    )
+    previous_assignee_username = serializers.CharField(
+        source="previous_assignee.username", read_only=True, default=None
+    )
+    new_assignee_username = serializers.CharField(
+        source="new_assignee.username", read_only=True, default=None
+    )
+    task_title = serializers.CharField(
+        source="task.title", read_only=True, default=None
+    )
+
+    class Meta:
+        model = WorkflowAuditLog
+        fields = [
+            "id",
+            "workflow",
+            "task",
+            "task_title",
+            "actor",
+            "actor_username",
+            "action",
+            "previous_status",
+            "new_status",
+            "previous_assignee",
+            "previous_assignee_username",
+            "new_assignee",
+            "new_assignee_username",
+            "details",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "workflow",
+            "task",
+            "task_title",
+            "actor",
+            "actor_username",
+            "action",
+            "previous_status",
+            "new_status",
+            "previous_assignee",
+            "previous_assignee_username",
+            "new_assignee",
+            "new_assignee_username",
+            "details",
+            "created_at",
+        ]
+
+
+class LifecycleWorkflowSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    employee_id_code = serializers.CharField(
+        source="employee.employee_id", read_only=True
+    )
+    employee_email = serializers.EmailField(source="employee.email", read_only=True)
+    employee_position = serializers.CharField(
+        source="employee.position", read_only=True
+    )
+    employee_is_active = serializers.BooleanField(
+        source="employee.is_active", read_only=True
+    )
+    department_id = serializers.IntegerField(
+        source="employee.department_id", read_only=True, default=None
+    )
+    department_name = serializers.CharField(
+        source="employee.department.name", read_only=True, default=None
+    )
+    manager_name = serializers.CharField(
+        source="employee.manager.full_name", read_only=True, default=None
+    )
+    template_name = serializers.CharField(
+        source="template.name", read_only=True, default=None
+    )
+    initiated_by_username = serializers.CharField(
+        source="initiated_by.username", read_only=True, default=None
+    )
+    approved_by_username = serializers.CharField(
+        source="approved_by.username", read_only=True, default=None
+    )
+    cancelled_by_username = serializers.CharField(
+        source="cancelled_by.username", read_only=True, default=None
+    )
+    account_deactivated_by_username = serializers.CharField(
+        source="account_deactivated_by.username", read_only=True, default=None
+    )
+    workflow_type_display = serializers.CharField(
+        source="get_workflow_type_display", read_only=True
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    total_tasks = serializers.IntegerField(read_only=True)
+    completed_tasks = serializers.IntegerField(read_only=True)
+    pending_tasks = serializers.IntegerField(read_only=True)
+    overdue_tasks = serializers.IntegerField(read_only=True)
+    completion_percentage = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = LifecycleWorkflow
+        fields = [
+            "id",
+            "employee",
+            "employee_name",
+            "employee_id_code",
+            "employee_email",
+            "employee_position",
+            "employee_is_active",
+            "department_id",
+            "department_name",
+            "manager_name",
+            "workflow_type",
+            "workflow_type_display",
+            "template",
+            "template_name",
+            "status",
+            "status_display",
+            "start_date",
+            "target_completion_date",
+            "last_working_day",
+            "completed_at",
+            "initiated_by",
+            "initiated_by_username",
+            "approved_by",
+            "approved_by_username",
+            "approved_at",
+            "cancelled_by",
+            "cancelled_by_username",
+            "cancelled_at",
+            "reason",
+            "notes",
+            "account_deactivated",
+            "account_deactivated_at",
+            "account_deactivated_by",
+            "account_deactivated_by_username",
+            "total_tasks",
+            "completed_tasks",
+            "pending_tasks",
+            "overdue_tasks",
+            "completion_percentage",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "completed_at",
+            "initiated_by",
+            "approved_by",
+            "approved_at",
+            "cancelled_by",
+            "cancelled_at",
+            "account_deactivated",
+            "account_deactivated_at",
+            "account_deactivated_by",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class LifecycleWorkflowDetailSerializer(LifecycleWorkflowSerializer):
+    tasks = WorkflowTaskSerializer(many=True, read_only=True)
+    audit_logs = WorkflowAuditLogSerializer(many=True, read_only=True)
+
+    class Meta(LifecycleWorkflowSerializer.Meta):
+        fields = LifecycleWorkflowSerializer.Meta.fields + ["tasks", "audit_logs"]
+
+
+class InitiateOnboardingSerializer(serializers.Serializer):
+    employee = serializers.PrimaryKeyRelatedField(queryset=Employee.objects.all())
+    template = serializers.PrimaryKeyRelatedField(
+        queryset=WorkflowTemplate.objects.all(), required=False, allow_null=True
+    )
+    start_date = serializers.DateField(required=False, allow_null=True)
+    target_completion_date = serializers.DateField(required=False, allow_null=True)
+    reason = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+
+
+class InitiateOffboardingSerializer(serializers.Serializer):
+    employee = serializers.PrimaryKeyRelatedField(queryset=Employee.objects.all())
+    reason = serializers.CharField(max_length=255)
+    last_working_day = serializers.DateField()
+    template = serializers.PrimaryKeyRelatedField(
+        queryset=WorkflowTemplate.objects.all(), required=False, allow_null=True
+    )
+    start_date = serializers.DateField(required=False, allow_null=True)
+    target_completion_date = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True)

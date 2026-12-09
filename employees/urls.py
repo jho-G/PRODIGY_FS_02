@@ -13,6 +13,7 @@ from .views import (
     EmploymentEventViewSet,
     HolidayViewSet,
     LeaveRequestViewSet,
+    LifecycleWorkflowViewSet,
     LoginAPIView,
     LogoutAPIView,
     MeAPIView,
@@ -23,6 +24,9 @@ from .views import (
     PerformanceReviewViewSet,
     ShiftAssignmentViewSet,
     ShiftViewSet,
+    WorkflowAttachmentViewSet,
+    WorkflowTaskViewSet,
+    WorkflowTemplateViewSet,
 )
 
 router = DefaultRouter()
@@ -45,6 +49,18 @@ router.register(r"overtime", OvertimeRecordViewSet, basename="overtime")
 router.register(r"payslips", PayslipViewSet, basename="payslip")
 router.register(
     r"performance-reviews", PerformanceReviewViewSet, basename="performance-review"
+)
+router.register(
+    r"lifecycle-templates", WorkflowTemplateViewSet, basename="lifecycle-template"
+)
+router.register(
+    r"lifecycle-workflows", LifecycleWorkflowViewSet, basename="lifecycle-workflow"
+)
+router.register(r"lifecycle-tasks", WorkflowTaskViewSet, basename="lifecycle-task")
+router.register(
+    r"lifecycle-attachments",
+    WorkflowAttachmentViewSet,
+    basename="lifecycle-attachment",
 )
 
 urlpatterns = [
