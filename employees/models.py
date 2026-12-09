@@ -828,13 +828,18 @@ class EmploymentEvent(models.Model):
         ("TRANSFER", "Department Transfer"),
         ("SALARY_CHANGE", "Salary Change"),
         ("ROLE_CHANGE", "Employment Status Change"),
+        ("ONBOARDING_STARTED", "Onboarding Started"),
+        ("ONBOARDING_COMPLETED", "Onboarding Completed"),
+        ("OFFBOARDING_STARTED", "Offboarding Started"),
+        ("OFFBOARDING_COMPLETED", "Offboarding Completed"),
+        ("ACCOUNT_DEACTIVATED", "Account Deactivated"),
         ("EXIT", "Exit"),
     ]
 
     employee = models.ForeignKey(
         Employee, on_delete=models.CASCADE, related_name="employment_events"
     )
-    event_type = models.CharField(max_length=15, choices=EVENT_TYPES)
+    event_type = models.CharField(max_length=25, choices=EVENT_TYPES)
     effective_date = models.DateField(default=date.today)
     notes = models.CharField(max_length=255, blank=True)
 
@@ -945,3 +950,393 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.recipient.username}: {self.verb}"
+
+
+def _workflow_attachment_upload_path(instance, filename):
+    return f"workflow_attachments/task_{instance.task_id}/{filename}"
+
+
+class WorkflowTemplate(models.Model):
+    """
+    Reusable onboarding or offboarding checklist template, optionally scoped
+    to a specific department or job role.
+    """
+
+    WORKFLOW_TYPES = [
+        ("ONBOARDING", "Onboarding"),
+        ("OFFBOARDING", "Offboarding"),
+    ]
+
+    name = models.CharField(max_length=120, unique=True)
+    workflow_type = models.CharField(
+        max_length=15, choices=WORKFLOW_TYPES, default="ONBOARDING"
+    )
+    department = models.ForeignKey(
+        Department,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_templates",
+        help_text="Optional department scope; leave blank for company-wide templates.",
+    )
+    job_role = models.CharField(
+        max_length=100,
+        blank=True,
+        help_text="Optional job role/position filter (e.g. 'Software Engineer').",
+    )
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    is_default = models.BooleanField(
+        default=False,
+        help_text="Fallback template when no department/role-specific template matches.",
+    )
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_templates_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["workflow_type", "name"]
+        indexes = [
+            models.Index(fields=["workflow_type", "is_active"]),
+            models.Index(fields=["department", "workflow_type"]),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_workflow_type_display()})"
+
+
+class WorkflowTemplateTask(models.Model):
+    """
+    Task blueprint belonging to a WorkflowTemplate.
+    """
+
+    PRIORITY_CHOICES = [
+        ("LOW", "Low"),
+        ("MEDIUM", "Medium"),
+        ("HIGH", "High"),
+        ("CRITICAL", "Critical"),
+    ]
+
+    ASSIGNEE_ROLE_CHOICES = [
+        ("ADMIN", "Administrator"),
+        ("HR", "HR"),
+        ("MANAGER", "Manager"),
+        ("EMPLOYEE", "Employee"),
+    ]
+
+    template = models.ForeignKey(
+        WorkflowTemplate, on_delete=models.CASCADE, related_name="tasks"
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    default_assignee_role = models.CharField(
+        max_length=10, choices=ASSIGNEE_ROLE_CHOICES, default="HR"
+    )
+    priority = models.CharField(
+        max_length=10, choices=PRIORITY_CHOICES, default="MEDIUM"
+    )
+    due_days_offset = models.PositiveIntegerField(
+        default=7,
+        help_text="Number of days after workflow start date when task is due.",
+    )
+    is_mandatory = models.BooleanField(default=True)
+    requires_approval = models.BooleanField(default=False)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"{self.template.name}: {self.title}"
+
+
+class LifecycleWorkflow(models.Model):
+    """
+    Tracks an employee's onboarding or offboarding lifecycle workflow.
+    """
+
+    WORKFLOW_TYPES = [
+        ("ONBOARDING", "Onboarding"),
+        ("OFFBOARDING", "Offboarding"),
+    ]
+
+    STATUS_CHOICES = [
+        ("NOT_STARTED", "Not Started"),
+        ("IN_PROGRESS", "In Progress"),
+        ("PENDING_APPROVAL", "Pending Approval"),
+        ("COMPLETED", "Completed"),
+        ("CANCELLED", "Cancelled"),
+    ]
+
+    ACTIVE_STATUSES = ("NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL")
+
+    employee = models.ForeignKey(
+        Employee, on_delete=models.CASCADE, related_name="lifecycle_workflows"
+    )
+    workflow_type = models.CharField(max_length=15, choices=WORKFLOW_TYPES)
+    template = models.ForeignKey(
+        WorkflowTemplate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflows",
+    )
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES, default="IN_PROGRESS"
+    )
+    start_date = models.DateField(default=date.today)
+    target_completion_date = models.DateField(null=True, blank=True)
+    last_working_day = models.DateField(
+        null=True,
+        blank=True,
+        help_text="Effective departure date for offboarding workflows.",
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+    initiated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="initiated_workflows",
+    )
+    approved_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_workflows",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    cancelled_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cancelled_workflows",
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=255, blank=True)
+    notes = models.TextField(blank=True)
+    account_deactivated = models.BooleanField(default=False)
+    account_deactivated_at = models.DateTimeField(null=True, blank=True)
+    account_deactivated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="deactivated_workflow_accounts",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["employee", "workflow_type"],
+                condition=models.Q(
+                    status__in=["NOT_STARTED", "IN_PROGRESS", "PENDING_APPROVAL"]
+                ),
+                name="unique_active_lifecycle_workflow",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["workflow_type", "status"]),
+            models.Index(fields=["employee", "status"]),
+            models.Index(fields=["start_date"]),
+        ]
+
+    def __str__(self):
+        return f"{self.employee} - {self.get_workflow_type_display()} ({self.status})"
+
+    @property
+    def total_tasks(self):
+        return self.tasks.count()
+
+    @property
+    def completed_tasks(self):
+        return self.tasks.filter(status="COMPLETED").count()
+
+    @property
+    def pending_tasks(self):
+        return self.tasks.exclude(status="COMPLETED").count()
+
+    @property
+    def overdue_tasks(self):
+        today = date.today()
+        return (
+            self.tasks.exclude(status="COMPLETED")
+            .filter(due_date__isnull=False, due_date__lt=today)
+            .count()
+        )
+
+    @property
+    def completion_percentage(self):
+        total = self.total_tasks
+        if total == 0:
+            return 0
+        return round((self.completed_tasks / total) * 100)
+
+
+class WorkflowTask(models.Model):
+    """
+    Individual actionable task within a LifecycleWorkflow.
+    """
+
+    STATUS_CHOICES = [
+        ("PENDING", "Pending"),
+        ("IN_PROGRESS", "In Progress"),
+        ("COMPLETED", "Completed"),
+        ("BLOCKED", "Blocked"),
+    ]
+
+    PRIORITY_CHOICES = [
+        ("LOW", "Low"),
+        ("MEDIUM", "Medium"),
+        ("HIGH", "High"),
+        ("CRITICAL", "Critical"),
+    ]
+
+    workflow = models.ForeignKey(
+        LifecycleWorkflow, on_delete=models.CASCADE, related_name="tasks"
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    assigned_to = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_workflow_tasks",
+    )
+    assigned_role = models.CharField(max_length=10, blank=True)
+    status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="PENDING")
+    priority = models.CharField(
+        max_length=10, choices=PRIORITY_CHOICES, default="MEDIUM"
+    )
+    due_date = models.DateField(null=True, blank=True)
+    is_mandatory = models.BooleanField(default=True)
+    requires_approval = models.BooleanField(default=False)
+    approved_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_workflow_tasks",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    completed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="completed_workflow_tasks",
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+    completion_notes = models.TextField(blank=True)
+    order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["order", "due_date", "id"]
+        indexes = [
+            models.Index(fields=["workflow", "status"]),
+            models.Index(fields=["assigned_to", "status"]),
+            models.Index(fields=["due_date"]),
+        ]
+
+    def __str__(self):
+        return f"{self.title} ({self.status})"
+
+    @property
+    def is_overdue(self):
+        return bool(
+            self.due_date
+            and self.status != "COMPLETED"
+            and self.due_date < date.today()
+        )
+
+
+class WorkflowAttachment(models.Model):
+    """
+    Supporting document or file attached to a WorkflowTask.
+    """
+
+    task = models.ForeignKey(
+        WorkflowTask, on_delete=models.CASCADE, related_name="attachments"
+    )
+    file = models.FileField(upload_to=_workflow_attachment_upload_path, max_length=300)
+    uploaded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_attachments_uploaded",
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    description = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return f"Attachment for {self.task.title}"
+
+
+class WorkflowAuditLog(models.Model):
+    """
+    Immutable audit log recording every lifecycle workflow and task action.
+    """
+
+    workflow = models.ForeignKey(
+        LifecycleWorkflow, on_delete=models.CASCADE, related_name="audit_logs"
+    )
+    task = models.ForeignKey(
+        WorkflowTask,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_audit_logs",
+    )
+    action = models.CharField(max_length=50)
+    previous_status = models.CharField(max_length=20, blank=True)
+    new_status = models.CharField(max_length=20, blank=True)
+    previous_assignee = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    new_assignee = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    details = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["workflow", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.created_at}] {self.action} on {self.workflow}"
