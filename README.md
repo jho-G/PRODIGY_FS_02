@@ -645,6 +645,12 @@ Statuses: `PRESENT`, `LATE` (auto-flagged after 09:00 check-in), `ABSENT`, `LEAV
 - **Models**: `WorkflowTemplate`, `WorkflowTemplateTask`, `LifecycleWorkflow` (with partial `UniqueConstraint` preventing duplicate active workflows per employee & type), `WorkflowTask`, `WorkflowAttachment`, `WorkflowAuditLog` (immutable), plus `EmploymentEvent` milestones (`ONBOARDING_STARTED`, `ONBOARDING_COMPLETED`, `OFFBOARDING_STARTED`, `OFFBOARDING_COMPLETED`, `ACCOUNT_DEACTIVATED`).
 - **RBAC**:
   - **ADMIN**: Full workflow & template management, approvals, and authorized account deactivation.
+  - **HR**: Initiate/manage onboarding & offboarding, assign/approve tasks, review offboarding leave/payroll summaries.
+  - **MANAGER**: View direct reports' workflows, complete/approve assigned handover tasks, reassign team tasks.
+  - **EMPLOYEE**: Self-service view of own workflow & assigned tasks, update status, add comments, upload documents.
+- **Migrations & Testing**: Run `python manage.py migrate` to apply `0012_...`, and `python manage.py test employees.tests.LifecycleWorkflowTests` (or `python manage.py test` for the full suite).
+
+---
 
 ## 🌱 Mock Data
 
