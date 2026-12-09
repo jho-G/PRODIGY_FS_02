@@ -634,6 +634,11 @@ Statuses: `PRESENT`, `LATE` (auto-flagged after 09:00 check-in), `ABSENT`, `LEAV
 | `POST` | `/api/lifecycle-workflows/check-deadlines/` | Scan active tasks for approaching/overdue deadlines and send deduplicated alerts (HR/Admin). |
 | `GET` / `POST` | `/api/lifecycle-tasks/` | List RBAC-scoped tasks (`my_tasks=true`, `overdue=true`) or add tasks (HR/Admin). |
 | `POST` | `/api/lifecycle-tasks/{id}/update-status/` | Update task status (`PENDING`, `IN_PROGRESS`, `COMPLETED`, `BLOCKED`) and comments. |
+| `POST` | `/api/lifecycle-tasks/{id}/complete/` | Mark task completed with completion notes. |
+| `POST` | `/api/lifecycle-tasks/{id}/assign/` | Assign or reassign a task (HR/Admin or direct manager). |
+| `POST` | `/api/lifecycle-tasks/{id}/approve/` | Approve a completed task requiring approval (HR/Admin/Manager). |
+| `POST` | `/api/lifecycle-tasks/{id}/attachments/` | Upload supporting document (`.pdf`, `.png`, `.jpg`, `.jpeg`, `.doc`, `.docx`, `.xls`, `.xlsx`, max 10 MB). |
+| `GET` | `/api/lifecycle-attachments/{id}/download/` | Securely stream attachment with `X-Content-Type-Options: nosniff`. |
 
 ## 🌱 Mock Data
 
