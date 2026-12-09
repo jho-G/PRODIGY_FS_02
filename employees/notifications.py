@@ -16,6 +16,7 @@ DEFAULT_LINKS = {
     "payslip": "/payroll",
     "review": "/performance",
     "document": "/employees",
+    "lifecycle": "/lifecycle",
 }
 
 
@@ -142,3 +143,178 @@ def notify_document_uploaded(document):
         "",
         link_key="document",
     )
+
+
+def _create_dedup_notification(recipient, verb, description="", link_key="lifecycle"):
+    """Create a notification unless an identical unread/recent one already exists."""
+    try:
+        if not recipient or not getattr(recipient, "is_active", True):
+            return None
+        if Notification.objects.filter(
+            recipient=recipient, verb=verb, description=description
+        ).exists():
+            return None
+        return Notification.objects.create(
+            recipient=recipient,
+            verb=verb,
+            description=description,
+            link=DEFAULT_LINKS.get(link_key, ""),
+        )
+    except Exception:
+        return None
+
+
+def notify_lifecycle_workflow_created(workflow):
+    """Notify employee, direct manager, and HR when a workflow is initiated."""
+    wf_label = workflow.get_workflow_type_display().lower()
+    desc = (
+        f"{workflow.get_workflow_type_display()} workflow started for "
+        f"{workflow.employee.full_name} (start: {workflow.start_date})."
+    )
+    notify_employee(
+        workflow.employee,
+        f"Your {wf_label} workflow has started",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_manager(
+        workflow.employee,
+        f"Team {wf_label} started: {workflow.employee.full_name}",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_hr(
+        f"{workflow.get_workflow_type_display()} workflow initiated",
+        desc,
+        link_key="lifecycle",
+        exclude_user=workflow.initiated_by,
+    )
+
+
+def notify_task_assigned(task):
+    """Notify the user assigned to a lifecycle task."""
+    if not task.assigned_to:
+        return
+    try:
+        if Notification.objects.filter(
+            recipient=task.assigned_to,
+            verb=f"Lifecycle task assigned: {task.title}",
+            description__contains=f"#{task.id}",
+        ).exists():
+            return
+        Notification.objects.create(
+            recipient=task.assigned_to,
+            verb=f"Lifecycle task assigned: {task.title}",
+            description=(
+                f"Task #{task.id} for {task.workflow.employee.full_name} "
+                f"({task.workflow.get_workflow_type_display()}). "
+                f"Due: {task.due_date or 'No deadline'}."
+            ),
+            link=DEFAULT_LINKS["lifecycle"],
+        )
+    except Exception:
+        pass
+
+
+def notify_task_completed(task):
+    """Notify workflow initiator and HR when a task is completed."""
+    desc = (
+        f"Task '{task.title}' for {task.workflow.employee.full_name} "
+        f"was marked completed."
+    )
+    notify_hr(
+        f"Lifecycle task completed: {task.title}",
+        desc,
+        link_key="lifecycle",
+        exclude_user=task.completed_by,
+    )
+    if task.workflow.initiated_by and (
+        not task.completed_by or task.workflow.initiated_by_id != task.completed_by_id
+    ):
+        _create_dedup_notification(
+            task.workflow.initiated_by,
+            f"Lifecycle task completed: {task.title}",
+            desc,
+        )
+
+
+def notify_task_requires_approval(task):
+    """Notify HR/Admin and manager when a task requires approval."""
+    desc = (
+        f"Task '{task.title}' for {task.workflow.employee.full_name} "
+        f"is completed and awaits approval."
+    )
+    notify_hr(
+        f"Task approval required: {task.title}",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_manager(
+        task.workflow.employee,
+        f"Task approval required: {task.title}",
+        desc,
+        link_key="lifecycle",
+    )
+
+
+def notify_workflow_completed(workflow):
+    """Notify employee, manager, and HR when a workflow is completed."""
+    wf_label = workflow.get_workflow_type_display()
+    desc = f"{wf_label} workflow for {workflow.employee.full_name} is now completed."
+    notify_employee(
+        workflow.employee,
+        f"{wf_label} workflow completed",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_manager(
+        workflow.employee,
+        f"{wf_label} completed: {workflow.employee.full_name}",
+        desc,
+        link_key="lifecycle",
+    )
+    notify_hr(
+        f"{wf_label} workflow completed",
+        desc,
+        link_key="lifecycle",
+        exclude_user=workflow.approved_by,
+    )
+
+
+def notify_offboarding_deactivation_required(workflow):
+    """Notify admins that an offboarding workflow is ready for account deactivation."""
+    try:
+        desc = (
+            f"Offboarding for {workflow.employee.full_name} requires authorized "
+            f"account deactivation (last working day: {workflow.last_working_day or 'N/A'})."
+        )
+        for admin_user in _users_with_roles(ROLE_ADMIN):
+            _create_dedup_notification(
+                admin_user,
+                f"Account deactivation required: {workflow.employee.full_name}",
+                desc,
+            )
+    except Exception:
+        pass
+
+
+def notify_task_deadline(task, overdue=False):
+    """Notify assignee (and HR if overdue) with deduplication."""
+    if not task.assigned_to:
+        return
+    if overdue:
+        verb = f"Overdue lifecycle task: {task.title}"
+        desc = (
+            f"Task #{task.id} for {task.workflow.employee.full_name} "
+            f"was due on {task.due_date}."
+        )
+        _create_dedup_notification(task.assigned_to, verb, desc)
+        for hr_user in _users_with_roles(ROLE_HR, ROLE_ADMIN):
+            _create_dedup_notification(hr_user, verb, desc)
+    else:
+        verb = f"Upcoming task deadline: {task.title}"
+        desc = (
+            f"Task #{task.id} for {task.workflow.employee.full_name} "
+            f"is due on {task.due_date}."
+        )
+        _create_dedup_notification(task.assigned_to, verb, desc)
