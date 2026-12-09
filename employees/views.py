@@ -2931,9 +2931,12 @@ class WorkflowTaskViewSet(viewsets.ModelViewSet):
             raise PermissionDenied(
                 "You do not have permission to upload attachments to this task."
             )
-        data = request.data.copy()
-        data["task"] = task.id
-        serializer = WorkflowAttachmentSerializer(data=data)
+        payload = {
+            "task": task.id,
+            "file": request.FILES.get("file"),
+            "description": request.data.get("description", ""),
+        }
+        serializer = WorkflowAttachmentSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         attachment = serializer.save(uploaded_by=request.user)
         record_audit(
